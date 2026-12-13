@@ -1,6 +1,12 @@
 # IsyCloudBuddy
 Votre installation solaire Isypower en direct, sans serveur, chiffres recoupés
 
+
+<img width="727" height="1419" alt="image" src="https://github.com/user-attachments/assets/79d23ff5-e8a2-4eae-8d49-d33f66b45dda" />
+
+
+
+
 # IsyCloudBuddy
 
 Application Android autonome de suivi et de pilotage d'une installation solaire
