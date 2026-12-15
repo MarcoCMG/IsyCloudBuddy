@@ -5,6 +5,22 @@ Isypower (Materfrance), sans serveur Home Assistant.
 
 Développée par **SOS82** (Smart Energy & Automation) — licence MIT.
 
+## Nouveautés 0.3.49
+
+- **Programmes batteries cloud Isypower** : liste, activation, création,
+  modification et suppression des programmes, anneau 24 h par programme,
+  modèles HC nuit et Tempo rouge (charge HC + pilotage automatique en HP).
+- **Alerte veille de jour rouge Tempo** : proposition d'activer le programme
+  Tempo, jamais de bascule silencieuse.
+- **Heures super creuses éditables** (désactivées par défaut), en plus de
+  HP/HC et Tempo.
+- **SOH et cycles par élément** Titan et Links, lus en local.
+- **État LED Titan** affiché, **mise à jour firmware disponible** signalée
+  par appareil, avec option « Oublier pour la journée ».
+- **Smart Meter Isypower monophasé / triphasé** : rôle des sondes
+  (Linky, production, phases L1/L2/L3) et graphiques adaptés.
+- Puissance réseau de la courbe cloud du jour corrigée.
+
 ## Ce que fait l'application
 
 - **Accueil** : scène illustrée de la maison avec les flux énergétiques en direct
