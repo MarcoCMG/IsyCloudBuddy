@@ -5,6 +5,26 @@ Isypower (Materfrance), sans serveur Home Assistant.
 
 Développée par **SOS82** (Smart Energy & Automation) — licence MIT.
 
+## Nouveautés 0.3.58
+
+- **Accueil allégé** : la prévision solaire sort de l'image, en ligne
+  discrète dessous ; pastilles plus légères et translucides, maison et
+  décor dégagés, **transparence des pastilles réglable** dans
+  Réglages → Maison personnalisée.
+- **La villa suit vos panneaux** : toit seul, sol seul ou les deux selon
+  les cases cochées (option inactive si vous avez inséré votre propre
+  photo). Panneaux toit/sol décochés : valeur et flux retirés de
+  l'Accueil, total PV réel conservé avec mention « part masquée incluse ».
+- **Placement des équipements** aussi sur la villa par défaut, pas
+  seulement sur photo personnalisée.
+- **Micro-onduleur sur prise backup Titan** : si vous branchez un
+  micro-onduleur en production sur la prise backup, l'application peut
+  l'afficher (puissance et énergie du jour lues en local), **uniquement
+  à votre demande**, par Titan — désactivé par défaut pour éviter tout
+  doublon si l'appareil remonte déjà par son connecteur.
+- Calage des pages corrigé au clic sur la barre du bas ; libellé
+  « Production » entier même avec sept modules.
+
 ## Nouveautés 0.3.49
 
 - **Programmes batteries cloud Isypower** : liste, activation, création,
