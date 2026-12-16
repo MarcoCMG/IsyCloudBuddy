@@ -33,6 +33,12 @@ import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Euro
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.ElectricCar
 import androidx.compose.material.icons.filled.Home
@@ -240,6 +246,9 @@ private fun MainScaffold(
 ) {
     val state by vm.state.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
+    var settingsInitialSection by remember {
+        mutableStateOf<fr.sos82.isycloudbuddy.domain.SettingsSection?>(null)
+    }
     // v0.3.11 : l'engrenage ouvre ET ferme les Réglages, le retour
     // système les ferme aussi, sans remonter en haut de la page.
     BackHandler(enabled = showSettings) { showSettings = false }
@@ -502,7 +511,12 @@ private fun MainScaffold(
                         )
                     }
                     IconButton(
-                        onClick = { showSettings = !showSettings },
+                        onClick = {
+                            if (!showSettings) {
+                                settingsInitialSection = null
+                            }
+                            showSettings = !showSettings
+                        },
                         enabled = true,
                         modifier = Modifier.size(48.dp),
                     ) {
@@ -658,6 +672,7 @@ private fun MainScaffold(
                     currentTabLabel = tab.label,
                     onOpenGuide = onOpenGuide,
                     onClose = { showSettings = false },
+                    initialSection = settingsInitialSection,
                     wallNightDim = wallNightDim,
                     onWallNightDimChange = { wallNightDim = it },
                     onOpenWall = {
@@ -804,7 +819,12 @@ private fun MainScaffold(
                         demo = state.demo,
                         standalone = state.standalone,
                         pvConnectors = state.snapshot?.pvConnectors.orEmpty(),
-                        onOpenPanelSetup = { showSettings = true },
+                        onOpenPanelSetup = {
+                            settingsInitialSection =
+                                fr.sos82.isycloudbuddy.domain
+                                    .SettingsSection.FORECAST
+                            showSettings = true
+                        },
                         expert = state.settings.expertMode,
                         pvSamples = state.pvSamples,
                         pvSources = state.pvSources,
@@ -827,7 +847,8 @@ private fun MainScaffold(
                     Tab.BATTERIES -> BatteriesScreen(
                         vm = vm,
                         station = station,
-                        busy = state.busy || state.refreshing,
+                        busy = state.sendingControl,
+                        refreshing = state.refreshing,
                         demo = state.demo,
                         standalone = state.standalone,
                         expert = state.settings.expertMode,
@@ -900,7 +921,7 @@ private fun MainScaffold(
                     Tab.EVSE -> EvseScreen(
                         vm = vm,
                         station = station,
-                        busy = state.busy || state.refreshing,
+                        busy = state.sendingControl,
                         demo = state.demo,
                         tariff = state.tariff,
                         tempoColors = state.tempoColors,
@@ -918,7 +939,7 @@ private fun MainScaffold(
                         vm = vm,
                         station = station,
                         pvConnectors = state.snapshot?.pvConnectors.orEmpty(),
-                        busy = state.busy || state.refreshing,
+                        busy = state.sendingControl,
                         onControl = { label, realAction, demoTransform ->
                             vm.performControl(label, realAction, demoTransform)
                         },
@@ -1145,6 +1166,7 @@ private fun SettingsScreen(
     onWallNightDimChange: (Boolean) -> Unit = {},
     onOpenWall: () -> Unit = {},
     onOpenHeroEditor: () -> Unit = {},
+    initialSection: fr.sos82.isycloudbuddy.domain.SettingsSection? = null,
 ) {
     val state by vm.state.collectAsState()
     val clipboard = LocalClipboardManager.current
@@ -1162,31 +1184,222 @@ private fun SettingsScreen(
         mutableStateOf(state.settings.socHighPercent.toString())
     }
     var settingsSaved by remember { mutableStateOf(false) }
+    // Index 1 écran + sous-pages (v0.3.70-dev) : aucun
+    // réglage supprimé, seuils SOC dans Notifications.
+    var section by remember(initialSection) {
+        mutableStateOf(initialSection)
+    }
+    var settingsQuery by remember { mutableStateOf("") }
+    BackHandler(enabled = section != null) { section = null }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        // En-tête fixe (v0.3.11) : fermeture toujours accessible,
-        // plus besoin de remonter en haut de la page.
+        // En-tête fixe : index ou sous-page, retour et
+        // fermeture toujours accessibles (v0.3.70-dev).
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (section != null) {
+                IconButton(onClick = { section = null }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Retour aux réglages",
+                        tint = IsyColors.Accent,
+                    )
+                }
+            }
             Text(
-                "Réglages",
+                section?.title ?: "Réglages",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = IsyColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             GhostButton(text = "Fermer", compact = true, onClick = onClose)
         }
         Spacer(Modifier.height(10.dp))
+        if (section == null) {
+            OutlinedTextField(
+                value = settingsQuery,
+                onValueChange = { settingsQuery = it },
+                label = { Text("Rechercher un réglage") },
+                placeholder = { Text("Tempo, mural, abonnement…") },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = IsyColors.TextSecondary,
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = textFieldColors(),
+            )
+            Spacer(Modifier.height(10.dp))
+            val visibleSections =
+                fr.sos82.isycloudbuddy.domain
+                    .searchSettingsSections(settingsQuery)
+            if (visibleSections.isEmpty()) {
+                Text(
+                    "Aucun réglage ne correspond à votre recherche.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = IsyColors.TextSecondary,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                visibleSections.forEach { entry ->
+                    val summary = when (entry) {
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.ACCOUNT_SOURCES -> when {
+                            state.demo -> "Mode démo"
+                            state.standalone -> "Sans compte Isypower"
+                            else -> "Connecté"
+                        } + " · " + (
+                            state.pvSources.size +
+                                state.meterSources.size +
+                                state.titanConfigs.size +
+                                state.f1atbConfigs.size
+                            ) + " sources locales"
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.TARIFF ->
+                            state.tariff.contract.label +
+                                (state.tariff.hcRanges.firstOrNull()
+                                    ?.let {
+                                        " · HC " + it.label()
+                                            .replace(" h 00", " h")
+                                    }
+                                    ?: "") +
+                                if (state.tariff
+                                        .subscriptionMonthlyEur > 0
+                                ) {
+                                    " · abo."
+                                } else {
+                                    ""
+                                }
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.DISPLAY_WALL ->
+                            (if (state.settings.expertMode) {
+                                "Expert"
+                            } else {
+                                "Simple"
+                            }) + " · mural " +
+                                if (state.wallCustom.sober) {
+                                    "sobre"
+                                } else {
+                                    "normal"
+                                }
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.HOUSE ->
+                            if (state.heroCustom.hasPhoto) {
+                                "Photo personnalisée"
+                            } else {
+                                "Illustration par défaut"
+                            }
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.FORECAST ->
+                            state.forecastSettings.placeLabel
+                                ?: "Non configurée"
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.NOTIFICATIONS ->
+                            (if (state.notificationSettings.enabled) {
+                                "Activées"
+                            } else {
+                                "Désactivées"
+                            }) + " · SOC " +
+                                state.settings.socLowPercent + "–" +
+                                state.settings.socHighPercent + " %"
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.REFRESH_DATA ->
+                            "Cloud toutes les " +
+                                state.refreshMinutes + " min"
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.GUIDE ->
+                            "IsyCloudBuddy " + BuildConfig.VERSION_NAME
+                    }
+                    val icon = when (entry) {
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.ACCOUNT_SOURCES ->
+                            Icons.Filled.Cloud
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.TARIFF ->
+                            Icons.Filled.Euro
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.DISPLAY_WALL ->
+                            Icons.Filled.Tv
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.HOUSE ->
+                            Icons.Filled.Home
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.FORECAST ->
+                            Icons.Filled.WbSunny
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.NOTIFICATIONS ->
+                            Icons.Filled.Notifications
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.REFRESH_DATA ->
+                            Icons.Filled.Refresh
+                        fr.sos82.isycloudbuddy.domain
+                            .SettingsSection.GUIDE ->
+                            Icons.Filled.HelpOutline
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(IsyColors.Surface)
+                            .clickable { section = entry }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = IsyColors.Accent,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                entry.title,
+                                style = MaterialTheme.typography
+                                    .titleSmall,
+                                color = IsyColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                summary,
+                                style = MaterialTheme.typography
+                                    .bodySmall,
+                                color = IsyColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            "›",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = IsyColors.TextSecondary,
+                        )
+                    }
+                }
+            }
+        } else {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.ACCOUNT_SOURCES) {
         BentoCard(modifier = Modifier.fillMaxWidth()) {
             CardTitle(Icons.Filled.Settings, "Compte", IsyColors.Accent)
             if (state.demo) {
@@ -1239,7 +1452,9 @@ private fun SettingsScreen(
                 )
             }
         }
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.REFRESH_DATA) {
         BentoCard(modifier = Modifier.fillMaxWidth()) {
             CardTitle(Icons.Filled.Refresh, "Rafraîchissement", IsyColors.AccentGreen)
             Text(
@@ -1279,13 +1494,15 @@ private fun SettingsScreen(
                 }
             }
         }
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.NOTIFICATIONS) {
         BentoCard(modifier = Modifier.fillMaxWidth()) {
             CardTitle(Icons.Filled.Settings, "Seuils d'alerte SOC", IsyColors.AccentGreen)
             Text(
                 "Seuils d'état de charge pour les alertes affichées dans " +
                     "l'application et les notifications. Les prix se règlent " +
-                    "dans « Contrat et tarifs » ci-dessous.",
+                    "dans Réglages → Contrat et tarifs.",
                 style = MaterialTheme.typography.bodySmall,
                 color = IsyColors.TextSecondary,
             )
@@ -1329,7 +1546,9 @@ private fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.DISPLAY_WALL) {
         BentoCard(modifier = Modifier.fillMaxWidth()) {
             CardTitle(Icons.Filled.Devices, "Affichage Simple / Expert", IsyColors.Accent)
             Text(
@@ -1348,16 +1567,28 @@ private fun SettingsScreen(
                 onChange = { vm.setExpertMode(it) },
             )
         }
+        }
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.HOUSE) {
         HeroCustomSettingsCard(vm, onOpenHeroEditor)
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.ACCOUNT_SOURCES) {
         SourcesCard(vm)
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.TARIFF) {
         TariffSettingsCard(vm)
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.FORECAST) {
         ForecastSettingsCard(vm)
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.NOTIFICATIONS) {
         NotificationSettingsCard(vm)
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.DISPLAY_WALL) {
         WallSettingsCard(
             nightDim = wallNightDim,
             onNightDimChange = onWallNightDimChange,
@@ -1365,7 +1596,9 @@ private fun SettingsScreen(
             custom = state.wallCustom,
             onCustomChange = { vm.setWallCustom(it) },
         )
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.REFRESH_DATA) {
         BentoCard(modifier = Modifier.fillMaxWidth()) {
             CardTitle(Icons.Filled.ContentCopy, "Diagnostic", IsyColors.TextSecondary)
             Text(
@@ -1388,7 +1621,9 @@ private fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        }
 
+        if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.GUIDE) {
         BentoCard(modifier = Modifier.fillMaxWidth()) {
             CardTitle(Icons.Filled.Home, "Guide et à propos", IsyColors.Solar)
             GhostButton(
@@ -1433,7 +1668,9 @@ private fun SettingsScreen(
                 }
             }
         }
+        }
         Spacer(Modifier.height(8.dp))
+        }
         }
     }
 }
@@ -1719,8 +1956,15 @@ private fun GuideScreen(
                 "ancienne, l'écran le dit plutôt que d'inventer. " +
                 "Chaque valeur porte sa source : lue, calculée " +
                 "ou estimation. " +
-                "Astuce Réglages : l'engrenage en haut ouvre et " +
-                "ferme les Réglages, le bouton retour aussi.",
+                "Astuce Réglages : l'engrenage en haut ouvre un " +
+                "index de 8 entrées avec recherche (tapez par " +
+                "exemple « tempo », « mural » ou « abonnement »), " +
+                "chaque entrée ouvre sa sous-page courte ; le " +
+                "bouton retour revient à l'index, puis ferme. " +
+                "Pendant une lecture cloud, les réglages " +
+                "batteries restent actifs : seul l'envoi d'une " +
+                "commande les grise, et il part à la fin de la " +
+                "lecture en cours.",
         )
         GuideCard(
             "Live 2 minutes",
@@ -2130,7 +2374,33 @@ private fun GuideScreen(
                 "Android montre PV, maison, réseau, batterie " +
                 "et borne — seulement les équipements présents " +
                 "— sur votre écran d'accueil, alimenté par les " +
-                "rafraîchissements d'arrière-plan.",
+                "rafraîchissements d'arrière-plan. Bouton Mural " +
+                "en première page, à droite du sélecteur " +
+                "Simple/Expert. Dans Réglages → Mode mural, " +
+                "l'interrupteur Rendu sobre donne la maison " +
+                "plein écran, la colonne droite épurée centrée " +
+                "et l'heure en très gros, sans prévision ni " +
+                "tarif ni statistiques ; le préréglage Épuré " +
+                "l'applique en un toucher, sans perdre vos " +
+                "réglages prévision et tarif du mural normal, " +
+                "retrouvés en coupant le rendu sobre. " +
+                "L'interrupteur Afficher les chiffres à " +
+                "droite montre ou masque les chiffres, dans " +
+                "les deux rendus ; leur taille s'adapte à " +
+                "l'écran, grande sur tablette, réduite sur " +
+                "téléphone.",
+        )
+        GuideCard(
+            "Mises à jour des appareils Isypower",
+            "En fin de page Accueil, la carte « Mises à jour " +
+                "des appareils Isypower » liste chaque appareil " +
+                "de votre installation avec sa version actuelle " +
+                "et son état : à jour, ou mise à jour " +
+                "disponible. La vérification se fait uniquement " +
+                "au lancement de l'application, en lecture " +
+                "seule : aucune mise à jour n'est déclenchée " +
+                "par IsyCloudBuddy, elle se lance depuis " +
+                "l'application officielle.",
         )
         GuideCard(
             "Détection automatique des adresses IP",

@@ -172,7 +172,7 @@ fun StatusChip(text: String, color: Color) {
 /**
  * Bouton « Live » (commande refresh, 2 minutes) : au repos, invite à
  * activer ; actif, fond rouge plein, point pulsant et compte à rebours
- * mm:ss bien visibles ; un second toucher arrête immédiatement.
+ * mm:ss bien visibles, décompte seul.
  * Libellé toujours sur une ligne.
  */
 @Composable
@@ -216,8 +216,9 @@ fun LiveButton(
         Text(
             text = when {
                 activating -> "Live… activation"
-                active -> "Live ${LiveModeController.formatCountdown(remainingSec)}" +
-                    " · toucher pour arrêter"
+                // Décompte seul (v0.3.65) : toucher n'arrête pas
+                // la commande cloud, ne pas le prétendre.
+                active -> "Live ${LiveModeController.formatCountdown(remainingSec)}"
                 else -> "Live 2 min"
             },
             style = MaterialTheme.typography.labelLarge,

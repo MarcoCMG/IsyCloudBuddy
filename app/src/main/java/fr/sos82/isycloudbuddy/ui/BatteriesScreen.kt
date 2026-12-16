@@ -66,6 +66,7 @@ fun BatteriesScreen(
     vm: MainViewModel,
     station: Station,
     busy: Boolean,
+    refreshing: Boolean = false,
     demo: Boolean,
     standalone: Boolean = false,
     expert: Boolean = false,
@@ -112,6 +113,7 @@ fun BatteriesScreen(
                     station = station,
                     batteries = batteries,
                     busy = busy,
+                    refreshing = refreshing,
                     demo = demo,
                     standalone = standalone,
                     expert = expert,
@@ -515,6 +517,7 @@ private fun BatteriesCommandes(
     station: Station,
     batteries: List<Device>,
     busy: Boolean,
+    refreshing: Boolean = false,
     demo: Boolean,
     standalone: Boolean,
     expert: Boolean = false,
@@ -548,6 +551,14 @@ private fun BatteriesCommandes(
         style = MaterialTheme.typography.bodySmall,
         color = IsyColors.TextSecondary,
     )
+    if (refreshing && !busy && !standalone) {
+        Text(
+            "Lecture en cours : vous pouvez préparer vos " +
+                "réglages, l'envoi partira à la fin de la lecture.",
+            style = MaterialTheme.typography.bodySmall,
+            color = IsyColors.TextSecondary,
+        )
+    }
     // Plusieurs Titan : une seule à la fois, choisie par chips
     // (demande du 2026-12-14, éviter de défiler entre toutes les
     // commandes). Une seule Titan : aucun sélecteur.

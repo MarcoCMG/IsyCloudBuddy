@@ -314,6 +314,18 @@ fun TariffSettingsCard(vm: MainViewModel) {
             },
         )
         Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(10.dp))
+        PriceField(
+            "Abonnement (€/mois, 0 = hors abonnement)",
+            draft.subscriptionMonthlyEur.toField(),
+            { v ->
+                v.toPriceOrNull()?.let { p ->
+                    edit { s -> s.copy(subscriptionMonthlyEur = p) }
+                }
+            },
+            Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
         PriceField(
             "Prix d'injection / revente (€/kWh)",
             draft.feedInPrice.toField(),
@@ -1438,11 +1450,44 @@ fun WallSettingsCard(
             style = MaterialTheme.typography.bodySmall,
             color = IsyColors.TextSecondary,
         )
-        SettingSwitch("Prévision solaire", custom.showForecast) {
-            onCustomChange(custom.copy(showForecast = it))
+        SettingSwitch("Rendu sobre", custom.sober) {
+            onCustomChange(custom.copy(sober = it))
         }
-        SettingSwitch("Tarif en cours", custom.showTariff) {
-            onCustomChange(custom.copy(showTariff = it))
+        Text(
+            "Maison plein écran, colonne droite épurée centrée, " +
+                "heure en très gros, ni prévision ni tarif ni " +
+                "statistiques. En rendu sobre, les interrupteurs " +
+                "prévision et tarif disparaissent : leurs " +
+                "réglages sont conservés pour le mural normal.",
+            style = MaterialTheme.typography.bodySmall,
+            color = IsyColors.TextSecondary,
+        )
+        Spacer(Modifier.height(6.dp))
+        AccentButton(
+            text = if (custom.isEpure) {
+                "Préréglage Épuré actif"
+            } else {
+                "Préréglage Épuré en un toucher"
+            },
+            compact = true,
+            onClick = {
+                // Préréglage non destructif : prévision et
+                // tarif du mural normal sont conservés.
+                onCustomChange(custom.applyEpure())
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        // En rendu sobre, prévision et tarif sont toujours
+        // masqués : leurs interrupteurs, sans effet, ne sont
+        // pas affichés (v0.3.68-dev). Réglages conservés.
+        if (!custom.sober) {
+            SettingSwitch("Prévision solaire", custom.showForecast) {
+                onCustomChange(custom.copy(showForecast = it))
+            }
+            SettingSwitch("Tarif en cours", custom.showTariff) {
+                onCustomChange(custom.copy(showTariff = it))
+            }
         }
         SettingSwitch("Heure et date", custom.showClock) {
             onCustomChange(custom.copy(showClock = it))
@@ -1450,9 +1495,19 @@ fun WallSettingsCard(
         SettingSwitch("Pastilles sur la maison", custom.showChips) {
             onCustomChange(custom.copy(showChips = it))
         }
-        SettingSwitch("Gros chiffres à droite", custom.showDetail) {
+        SettingSwitch(
+            "Afficher les chiffres à droite", custom.showDetail,
+        ) {
             onCustomChange(custom.copy(showDetail = it))
         }
+        Text(
+            "Activé : les chiffres sont visibles à droite, en " +
+                "grand sur tablette et adaptés à l'écran sur " +
+                "téléphone. Désactivé : ils sont masqués. " +
+                "Vaut pour les deux rendus, normal et sobre.",
+            style = MaterialTheme.typography.bodySmall,
+            color = IsyColors.TextSecondary,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
             "Aperçu :\n" + custom.previewLines()

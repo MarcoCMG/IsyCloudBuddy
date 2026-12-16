@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.sos82.isycloudbuddy.R
+import fr.sos82.isycloudbuddy.domain.houseDisplayW
 import fr.sos82.isycloudbuddy.domain.DEFAULT_HERO_PINS
 import fr.sos82.isycloudbuddy.domain.ForecastSettings
 import fr.sos82.isycloudbuddy.domain.HeroCustomization
@@ -458,7 +459,7 @@ fun HeroScene(
                     pos = houseNode,
                     icon = Icons.Filled.Home,
                     label = "Maison",
-                    value = formatPowerCompactW(live.consumptionW),
+                    value = formatPowerCompactW(houseDisplayW(live)),
                     // Compteur qui fait foi nommé (v0.3.7).
                     detail = "compteur : " +
                         gridMeterDisplayName(live.gridSourceLabel),

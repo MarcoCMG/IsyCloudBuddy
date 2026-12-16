@@ -114,7 +114,7 @@ class IzyRepository(private val client: IzyClient) {
             slow(
                 "upgrade:$stationId",
                 fr.sos82.isycloudbuddy.domain.CloudSobriety
-                    .SLOW_DEVICE_TTL_MS,
+                    .UPGRADE_TTL_MS,
             ) { client.deviceUpgrade(stationId) }
         }
 

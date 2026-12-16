@@ -1,6 +1,10 @@
 package fr.sos82.isycloudbuddy.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,12 +24,19 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Power
 import androidx.compose.material.icons.filled.SolarPower
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import fr.sos82.isycloudbuddy.domain.EnergyMath
 import fr.sos82.isycloudbuddy.domain.TariffSettings
 import fr.sos82.isycloudbuddy.domain.TempoColor
@@ -34,6 +45,8 @@ import fr.sos82.isycloudbuddy.domain.Period
 import fr.sos82.isycloudbuddy.domain.Station
 import fr.sos82.isycloudbuddy.domain.gridMeterDisplayName
 import fr.sos82.isycloudbuddy.domain.heroPvDisplay
+import fr.sos82.isycloudbuddy.domain.houseDisplayW
+import fr.sos82.isycloudbuddy.domain.houseFromCloudFallback
 import fr.sos82.isycloudbuddy.ui.theme.IsyColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -123,9 +136,9 @@ fun DashboardScreen(
                 )
                 Text(
                     if (expert) {
-                        "Expert : détail complet partout"
+                        "Détail complet"
                     } else {
-                        "Simple : l'essentiel"
+                        "L'essentiel"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = IsyColors.TextSecondary,
@@ -136,6 +149,34 @@ fun DashboardScreen(
                 expert = expert,
                 onChange = onExpertChange,
             )
+            Spacer(Modifier.width(8.dp))
+            // Bouton mode mural en première page, à droite du
+            // sélecteur Simple/Expert (v0.3.64-dev) : plus besoin
+            // d'aller en bas des Réglages pour le réactiver.
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(IsyColors.Surface)
+                    .border(1.dp, IsyColors.Border, RoundedCornerShape(50))
+                    .clickable { onOpenWall() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Tv,
+                    contentDescription = "Ouvrir le mode mural",
+                    tint = IsyColors.Accent,
+                    modifier = Modifier.height(18.dp),
+                )
+                Text(
+                    "Mural",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = IsyColors.TextPrimary,
+                    maxLines = 1,
+                )
+            }
         }
 
         // Pause cloud demandée par le serveur (429/503) : note
@@ -158,15 +199,17 @@ fun DashboardScreen(
             horizontalAlignment =
                 androidx.compose.ui.Alignment.CenterHorizontally,
         ) {
-            HeroScene(
-                station,
-                modifier = Modifier.fillMaxWidth(0.86f),
-                panelSettings = forecastSettings,
-                onNavigate = onNavigate,
-                custom = heroCustom,
-                photo = heroPhoto,
-                expert = expert,
-            )
+            Box(modifier = Modifier.fillMaxWidth(0.86f)) {
+                HeroScene(
+                    station,
+                    modifier = Modifier.fillMaxWidth(),
+                    panelSettings = forecastSettings,
+                    onNavigate = onNavigate,
+                    custom = heroCustom,
+                    photo = heroPhoto,
+                    expert = expert,
+                )
+            }
             HeroForecastCard(
                 forecast = heroForecastSummary(
                     forecast, forecastSettings, station, demo,
@@ -215,19 +258,49 @@ fun DashboardScreen(
                 remainingSec = liveRemainingSec,
                 onToggle = onToggleLive,
             )
+            // Coût du jour discret à côté du Live (v0.3.65),
+            // remplace « Mis à jour à … » : import estimé du
+            // jour + abonnement proratisé si renseigné.
+            // Détail des rafraîchements : Expert uniquement.
+            val daySubscription = fr.sos82.isycloudbuddy.domain
+                .subscriptionForPeriod(
+                    tariff.subscriptionMonthlyEur, Period.DAY,
+                    java.time.LocalDate.now(),
+                )
+            val dayImportCost = fr.sos82.isycloudbuddy.domain
+                .estimatePeriodCost(
+                    day.gridImportKwh ?: 0.0,
+                    day.gridExportKwh ?: 0.0,
+                    day.productionKwh ?: 0.0,
+                    tariff, observed = null,
+                ).breakdown.importCostEur
             Spacer(Modifier.width(12.dp))
             Text(
-                text = when {
-                    liveActive -> "Valeurs en direct, ~6 s"
-                    fetchedAtMs > 0 -> "Mis à jour à " +
-                        SimpleDateFormat("HH:mm:ss", Locale.FRANCE)
-                            .format(Date(fetchedAtMs))
-                    else -> ""
+                text = if (dayImportCost != null) {
+                    "Coût du jour " +
+                        formatEur(dayImportCost + daySubscription) +
+                        if (daySubscription > 0.0) {
+                            " · abo. inclus"
+                        } else {
+                            ""
+                        }
+                } else {
+                    ""
                 },
                 style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.sp,
                 color = IsyColors.TextSecondary,
                 maxLines = 1,
             )
+            if (expert && liveActive) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Valeurs en direct, ~6 s",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IsyColors.TextSecondary,
+                    maxLines = 1,
+                )
+            }
         }
 
         // FlowRow : les pastilles d'état passent à la ligne au lieu de se
@@ -274,7 +347,7 @@ fun DashboardScreen(
                     BigMetric(formatPowerAbsW(live.totalPvPowerW), "Production PV totale", IsyColors.Solar)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    BigMetric(formatPowerAbsW(live.consumptionW), "Consommation maison", IsyColors.Accent)
+                    BigMetric(formatPowerAbsW(houseDisplayW(live)), "Consommation maison", IsyColors.Accent)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -343,7 +416,7 @@ fun DashboardScreen(
                 SensorRow(
                     "Charges totales (maison + borne)",
                     formatPowerAbsW(
-                        (live.consumptionW ?: 0.0) + (live.evPowerW ?: 0.0)
+                        (houseDisplayW(live) ?: 0.0) + (live.evPowerW ?: 0.0)
                     ),
                 )
             }
@@ -367,9 +440,15 @@ fun DashboardScreen(
                         } else "") +
                         " · compteur : " +
                         gridMeterDisplayName(live.gridSourceLabel),
-                    "= ${formatPowerW(live.consumptionW)}",
+                    "= ${formatPowerW(balance)}",
                 )
-                if (live.consumptionFromBalance) {
+                if (houseFromCloudFallback(live)) {
+                    SensorRow(
+                        "Maison affichée : consommation cloud lue " +
+                            "(repli, bilan AC négatif)",
+                        formatPowerAbsW(houseDisplayW(live)),
+                    )
+                } else if (live.consumptionFromBalance) {
                     SensorRow(
                         "Maison recalculée depuis le bilan AC (source externe)",
                         formatPowerAbsW(live.consumptionW),
@@ -377,7 +456,13 @@ fun DashboardScreen(
                 }
                 live.houseBalanceNegativeW?.let { negative ->
                     SensorRow(
-                        "Incohérence : bilan AC négatif, maison planchée à 0",
+                        if (houseFromCloudFallback(live)) {
+                            "Incohérence : bilan AC négatif, " +
+                                "repli cloud lu"
+                        } else {
+                            "Incohérence : bilan AC négatif, " +
+                                "maison planchée à 0"
+                        },
                         formatPowerW(negative),
                         valueColor = IsyColors.Warning,
                     )
@@ -390,7 +475,7 @@ fun DashboardScreen(
                     SensorRow(
                         "Écart maison corrigée − cloud",
                         formatPowerW(
-                            (live.consumptionW ?: 0.0) -
+                            (houseDisplayW(live) ?: 0.0) -
                                 (live.consumptionCloudW ?: 0.0),
                         ),
                     )
@@ -649,12 +734,45 @@ fun DashboardScreen(
             )
         }
 
-        GhostButton(
-            text = "Mode mural plein écran",
-            compact = true,
-            onClick = onOpenWall,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // Mises à jour firmware Isypower (v0.3.65) : fin
+        // d'Accueil, lecture seule vérifiée au lancement,
+        // aucun déclenchement, appareil absent jamais mentionné.
+        val firmware = fr.sos82.isycloudbuddy.domain
+            .firmwareLines(station.devices)
+        val firmwareSummary = fr.sos82.isycloudbuddy.domain
+            .firmwareSummary(firmware)
+        if (firmwareSummary != null) {
+            BentoCard(modifier = Modifier.fillMaxWidth()) {
+                CardTitle(
+                    Icons.Filled.Power,
+                    "Mises à jour des appareils Isypower",
+                    IsyColors.TextSecondary,
+                )
+                Text(
+                    firmwareSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (firmware.any { it.updateAvailable }) {
+                        Color(0xFFF59E0B)
+                    } else {
+                        IsyColors.TextSecondary
+                    },
+                )
+                firmware.forEach { line ->
+                    SensorRow(
+                        line.name +
+                            (line.version?.let { " · v$it" } ?: ""),
+                        line.stateLabel,
+                    )
+                }
+                Text(
+                    "Vérifié au lancement de l'application, " +
+                        "en lecture seule : aucune mise à jour " +
+                        "n'est déclenchée ici.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IsyColors.TextSecondary,
+                )
+            }
+        }
 
         Row(modifier = Modifier.fillMaxWidth()) {
             Spacer(Modifier.weight(1f))

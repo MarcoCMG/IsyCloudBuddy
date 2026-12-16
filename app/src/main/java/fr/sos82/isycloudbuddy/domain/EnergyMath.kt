@@ -86,7 +86,7 @@ object EnergyMath {
         val roof = max(0.0, live.acPvPowerW ?: 0.0)
         val ground = max(0.0, live.dcPvPowerW ?: 0.0)
         // Charges totales = maison + borne (borne additive).
-        val consumption = max(0.0, live.consumptionW ?: 0.0) +
+        val consumption = max(0.0, houseDisplayW(live) ?: 0.0) +
             max(0.0, live.evPowerW ?: 0.0)
         val grid = live.gridPowerW ?: 0.0
         val battery = live.batteryPowerW ?: 0.0

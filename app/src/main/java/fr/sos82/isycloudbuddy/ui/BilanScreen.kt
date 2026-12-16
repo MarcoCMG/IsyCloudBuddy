@@ -46,6 +46,7 @@ import fr.sos82.isycloudbuddy.domain.PvSample
 import fr.sos82.isycloudbuddy.domain.PvSourceConfig
 import fr.sos82.isycloudbuddy.domain.earliestHistoryDate
 import fr.sos82.isycloudbuddy.domain.integrateSamples
+import fr.sos82.isycloudbuddy.domain.subscriptionForPeriod
 import fr.sos82.isycloudbuddy.domain.pastDayEnergies
 import java.time.LocalDate
 import java.time.ZoneId
@@ -631,6 +632,10 @@ fun BilanScreen(
                 if (useObserved) observed.exportKwh else export,
                 breakdown,
                 tariff.feedInPrice,
+                subscriptionForPeriod(
+                    tariff.subscriptionMonthlyEur, period,
+                    java.time.LocalDate.now(),
+                ),
             )
 
             if (partialDay) {
@@ -682,8 +687,17 @@ fun BilanScreen(
                 )
                 SensorRow("Gain injection", formatEur(balance.feedInGainEur))
                 SensorRow("Coût import", formatEur(balance.importCostEur))
+                if (balance.subscriptionEur > 0.0) SensorRow(
+                    "Abonnement (proratisé)",
+                    formatEur(balance.subscriptionEur),
+                )
                 SensorRow(
-                    "Bilan net — ${period.label.lowercase()} (" +
+                    "Bilan net — ${period.label.lowercase()}" +
+                        (if (balance.subscriptionEur > 0.0) {
+                            ", dont abonnement"
+                        } else {
+                            ""
+                        }) + " (" +
                         balanceDirectionLabel(balance.balanceEur) +
                         ")",
                     formatSignedEur(balance.balanceEur),
@@ -697,7 +711,12 @@ fun BilanScreen(
             Spacer(Modifier.height(6.dp))
             Text(
                 "Contrat ${tariff.contract.label}, prix TTC éditables dans " +
-                    "les Réglages, hors abonnement. " +
+                    "les Réglages" +
+                    (if (tariff.subscriptionMonthlyEur > 0.0) {
+                        ", abonnement proratisé inclus. "
+                    } else {
+                        ", hors abonnement. "
+                    }) +
                     "Autoconsommation valorisée au prix moyen d'import, " +
                     "injection à ${formatPrice(tariff.feedInPrice)}. " +
                     "Coût et gains en positif ; bilan net signé : " +
@@ -1399,6 +1418,9 @@ private fun CloudPeriodBilanCard(
             e.gridExportKwh ?: 0.0,
             estimate.breakdown,
             tariff.feedInPrice,
+            subscriptionForPeriod(
+                tariff.subscriptionMonthlyEur, Period.DAY, anchor,
+            ),
         )
         Text(
             "Coûts estimés sur les énergies lues : " +
@@ -1715,6 +1737,9 @@ private fun PastDayBilanCard(
                 past.gridExportKwh ?: 0.0,
                 breakdown,
                 tariff.feedInPrice,
+                subscriptionForPeriod(
+                    tariff.subscriptionMonthlyEur, Period.DAY, date,
+                ),
             )
             if (balance != null) {
                 SensorRow(
@@ -1829,9 +1854,12 @@ private fun buildBilanCsv(
         if (useObserved) observed.exportKwh else export,
         breakdown,
         tariff.feedInPrice,
+        subscriptionForPeriod(tariff.subscriptionMonthlyEur, period, today),
     )
     if (balance != null) {
         lines += "${station.name};${period.label};Cout import;${num(balance.importCostEur)};EUR"
+        if (balance.subscriptionEur > 0.0) lines +=
+            "${station.name};${period.label};Abonnement proratisé;${num(balance.subscriptionEur)};EUR"
         lines += "${station.name};${period.label};Gain injection;${num(balance.feedInGainEur)};EUR"
         lines += "${station.name};${period.label};Autoconsommation valorisee;${num(balance.selfValuedEur)};EUR"
         lines += "${station.name};${period.label};Bilan;${num(balance.balanceEur)};EUR"

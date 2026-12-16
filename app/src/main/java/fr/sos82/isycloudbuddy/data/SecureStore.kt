@@ -105,6 +105,7 @@ class SecureStore(private val context: Context) {
     private val wallClockKey = booleanPreferencesKey("wall_show_clock")
     private val wallChipsKey = booleanPreferencesKey("wall_show_chips")
     private val wallDetailKey = booleanPreferencesKey("wall_show_detail")
+    private val wallSoberKey = booleanPreferencesKey("wall_sober")
     private val vehiclePhotoVersionKey =
         longPreferencesKey("vehicle_photo_version")
     private val vehicleDimKey =
@@ -511,6 +512,7 @@ class SecureStore(private val context: Context) {
             showClock = prefs[wallClockKey] ?: true,
             showChips = prefs[wallChipsKey] ?: true,
             showDetail = prefs[wallDetailKey] ?: true,
+            sober = prefs[wallSoberKey] ?: false,
         )
     }
 
@@ -523,6 +525,7 @@ class SecureStore(private val context: Context) {
             prefs[wallClockKey] = custom.showClock
             prefs[wallChipsKey] = custom.showChips
             prefs[wallDetailKey] = custom.showDetail
+            prefs[wallSoberKey] = custom.sober
         }
     }
 

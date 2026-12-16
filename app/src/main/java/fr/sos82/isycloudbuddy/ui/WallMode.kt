@@ -47,6 +47,11 @@ import fr.sos82.isycloudbuddy.domain.Station
 import fr.sos82.isycloudbuddy.domain.TariffSettings
 import fr.sos82.isycloudbuddy.domain.TempoColor
 import fr.sos82.isycloudbuddy.domain.priceAt
+import fr.sos82.isycloudbuddy.domain.wallHeroWidthDp
+import fr.sos82.isycloudbuddy.domain.wallHouseW
+import fr.sos82.isycloudbuddy.domain.wallColumns
+import fr.sos82.isycloudbuddy.domain.wallShowChips
+import fr.sos82.isycloudbuddy.domain.wallSizing
 import fr.sos82.isycloudbuddy.domain.tempoDateAt
 import fr.sos82.isycloudbuddy.ui.theme.IsyColors
 import java.time.Instant
@@ -119,42 +124,98 @@ fun WallScreen(
     val live = station.live
     val isNight = now.hour >= 22 || now.hour < 6
 
-    Box(
+    // Rendu sobre (v0.3.64-dev) : maison beaucoup plus grande,
+    // colonne droite épurée centrée, heure en très gros, ni
+    // prévision ni tarif ni statistiques. Rendu classique
+    // inchangé quand l'interrupteur est éteint.
+    val sober = custom.sober
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(IsyColors.Background)
             .pointerInput(Unit) {
                 detectTapGestures(onLongPress = { onExit() })
             }
-            .padding(20.dp),
+            .padding(if (sober) 12.dp else 20.dp),
     ) {
+        // Tailles selon la hauteur réelle (v0.3.65) : téléphone
+        // paysage ~360 dp comme tablette, rien ne déborde.
+        val metricCount = if (!custom.showDetail) 0 else {
+            3 + (if (station.devices.any { it.isBattery }) 1 else 0) +
+                (if (station.devices.any { it.isEvse }) 1 else 0)
+        }
+        val sizing = wallSizing(
+            heightDp = maxHeight.value,
+            metricCount = metricCount,
+            showClock = custom.showClock,
+            sober = sober,
+            widthDp = maxWidth.value,
+            fontScale = androidx.compose.ui.platform.LocalDensity
+                .current.fontScale,
+        )
+        val clockSp = sizing.clockSp.sp
+        val metricSp = sizing.metricSp.sp
+        val columns = wallColumns(custom, maxWidth.value)
         Row(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(
+                if (sober) 16.dp else 20.dp
+            ),
         ) {
             Column(
                 modifier = Modifier
-                    .weight(1.25f)
+                    .weight(columns.houseWeight)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.Center,
             ) {
-                HeroScene(
-                    station,
+                if (!sober) {
+                    // Mural normal : exactement le rendu d'avant
+                    // le rendu sobre (v0.3.63), pastilles avec
+                    // valeurs, Hero à 86 % de la colonne.
+                    HeroScene(
+                        station,
+                        modifier = Modifier
+                            .fillMaxWidth(0.86f)
+                            .align(Alignment.CenterHorizontally),
+                        panelSettings = forecastSettings,
+                        onNavigate = onNavigate,
+                        custom = heroCustom,
+                        photo = heroPhoto,
+                        showChips = wallShowChips(custom),
+                    )
+                } else androidx.compose.foundation.layout.BoxWithConstraints(
                     modifier = Modifier
-                        .fillMaxWidth(0.86f)
-                        .align(Alignment.CenterHorizontally),
-                    panelSettings = forecastSettings,
-                    onNavigate = onNavigate,
-                    custom = heroCustom,
-                    photo = heroPhoto,
-                    showChips = custom.showChips,
-                )
-                // Prévision mural : seulement si choisie dans la
-                // personnalisation ET si un résumé existe. Avant,
-                // la barre était toujours composée (placeholder
-                // « non configurée » ou tronquée en paysage) :
-                // reste parasite signalé en v0.3.58.
-                val wallForecast = if (custom.showForecast) {
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val heroW = wallHeroWidthDp(
+                        columnWidthDp = maxWidth.value *
+                            (if (sober) 1f else 0.86f),
+                        columnHeightDp = maxHeight.value,
+                    )
+                    HeroScene(
+                        station,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = ((maxWidth.value - heroW) / 2f)
+                                    .coerceAtLeast(0f).dp,
+                            ),
+                        panelSettings = forecastSettings,
+                        onNavigate = onNavigate,
+                        custom = heroCustom,
+                        photo = heroPhoto,
+                        // Sobre : pastilles AVEC valeurs
+                        // restaurées (v0.3.67), jamais les flux
+                        // seuls. Hero borné : rien de coupé.
+                        showChips = wallShowChips(custom),
+                    )
+                }
+                // Prévision mural : seulement hors rendu sobre, si
+                // choisie ET si un résumé existe (reste parasite
+                // signalé en v0.3.58, corrigé en v0.3.61).
+                val wallForecast = if (custom.effectiveShowForecast) {
                     heroForecastSummary(
                         forecast, forecastSettings, station, demo,
                     )
@@ -172,98 +233,173 @@ fun WallScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LiveButton(
-                        activating = liveActivating,
-                        active = liveActive,
-                        remainingSec = liveRemainingSec,
-                        onToggle = onToggleLive,
-                    )
-                    Spacer(Modifier.padding(horizontal = 6.dp))
-                    Text(
-                        station.name + " · appui long pour quitter le mode mural",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IsyColors.TextSecondary,
-                        maxLines = 1,
-                    )
+                if (!sober) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LiveButton(
+                            activating = liveActivating,
+                            active = liveActive,
+                            remainingSec = liveRemainingSec,
+                            onToggle = onToggleLive,
+                        )
+                        Spacer(Modifier.padding(horizontal = 6.dp))
+                        Text(
+                            station.name +
+                                " · appui long pour quitter le mode mural",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = IsyColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(columns.rightWeight)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceEvenly,
+                verticalArrangement = if (columns.centerRightColumn) {
+                    Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+                } else {
+                    Arrangement.SpaceEvenly
+                },
+                horizontalAlignment = if (sober) {
+                    Alignment.CenterHorizontally
+                } else {
+                    Alignment.Start
+                },
             ) {
-                if (custom.showClock || tariff.contract == ContractType.TEMPO) Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        if (custom.showClock) {
-                        Text(
-                            now.format(DateTimeFormatter.ofPattern("HH:mm")),
-                            fontSize = 44.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = IsyColors.TextPrimary,
-                            maxLines = 1,
-                        )
-                        Text(
-                            now.format(
-                                DateTimeFormatter.ofPattern(
-                                    "EEEE d MMMM", Locale.FRANCE,
+                if (!sober) {
+                    // Mural normal : horloge et Tempo exactement
+                    // comme avant le rendu sobre (v0.3.63),
+                    // pastilles Tempo à droite de l'heure.
+                    if (custom.showClock ||
+                        tariff.contract == ContractType.TEMPO
+                    ) Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (custom.showClock) {
+                                Text(
+                                    now.format(
+                                        DateTimeFormatter.ofPattern("HH:mm")
+                                    ),
+                                    // 44 sp tablette, réduit sur
+                                    // téléphone (v0.3.69-dev).
+                                    fontSize = sizing.clockSp.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IsyColors.TextPrimary,
+                                    maxLines = 1,
                                 )
-                            ).replaceFirstChar { it.uppercase() },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = IsyColors.TextSecondary,
-                            maxLines = 1,
-                        )
+                                Text(
+                                    now.format(
+                                        DateTimeFormatter.ofPattern(
+                                            "EEEE d MMMM", Locale.FRANCE,
+                                        )
+                                    ).replaceFirstChar { it.uppercase() },
+                                    fontSize = sizing.labelSp.sp,
+                                    color = IsyColors.TextSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (custom.effectiveShowTariff &&
+                            tariff.contract == ContractType.TEMPO
+                        ) {
+                            val today = tempoDateAt(
+                                Instant.ofEpochMilli(nowMs), zone,
+                            )
+                            TempoDot(tempoColors[today], "Aujourd'hui")
+                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            TempoDot(
+                                tempoColors[today.plusDays(1)], "Demain",
+                            )
                         }
                     }
-                    if (custom.showTariff &&
-                        tariff.contract == ContractType.TEMPO
-                    ) {
-                        val today = tempoDateAt(Instant.ofEpochMilli(nowMs), zone)
-                        TempoDot(tempoColors[today], "Aujourd'hui")
-                        Spacer(Modifier.padding(horizontal = 4.dp))
-                        TempoDot(tempoColors[today.plusDays(1)], "Demain")
-                    }
+                } else if (custom.showClock) Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        now.format(DateTimeFormatter.ofPattern("HH:mm")),
+                        fontSize = clockSp,
+                        fontWeight = FontWeight.Bold,
+                        color = IsyColors.TextPrimary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        now.format(
+                            DateTimeFormatter.ofPattern(
+                                "EEEE d MMMM", Locale.FRANCE,
+                            )
+                        ).replaceFirstChar { it.uppercase() },
+                        fontSize = sizing.labelSp.sp,
+                        color = IsyColors.TextSecondary,
+                        maxLines = 1,
+                    )
                 }
-                if (custom.showDetail) WallMetric("Production PV totale", formatPowerAbsW(live.totalPvPowerW), IsyColors.Solar)
-                if (custom.showDetail) WallMetric("Maison", formatPowerAbsW(live.consumptionW), IsyColors.Accent)
+                // Les 4 données principales, centrées et en gros
+                // chiffres en rendu sobre ; borne seulement si
+                // elle existe dans l'installation.
+                if (custom.showDetail) WallMetric(
+                    "Production PV totale",
+                    formatPowerAbsW(live.totalPvPowerW),
+                    IsyColors.Solar, sober, metricSp, sizing.labelSp.sp,
+                )
+                if (custom.showDetail) WallMetric(
+                    "Maison", formatPowerAbsW(wallHouseW(live)),
+                    IsyColors.Accent, sober, metricSp, sizing.labelSp.sp,
+                )
                 if (custom.showDetail) WallMetric(
                     EnergyMath.gridLabel(live.gridPowerW),
                     formatPowerAbsW(live.gridPowerW),
-                    IsyColors.AccentBlue,
+                    IsyColors.AccentBlue, sober, metricSp, sizing.labelSp.sp,
                 )
-                if (custom.showDetail && station.devices.any { it.isBattery }) WallMetric(
+                if (custom.showDetail &&
+                    station.devices.any { it.isBattery }
+                ) WallMetric(
                     "Batterie · " + EnergyMath.batteryLabel(live)
                         .substringAfter("· ").trim(),
                     formatPercent(live.batterySocPercent) +
                         " · " + formatPowerAbsW(
                             EnergyMath.batteryDisplay(live).powerW
                         ),
-                    IsyColors.AccentGreen,
+                    IsyColors.AccentGreen, sober, metricSp, sizing.labelSp.sp,
                 )
-                if (custom.showDetail && station.devices.any { it.isEvse }) {
+                if (custom.showDetail &&
+                    station.devices.any { it.isEvse }
+                ) {
                     WallMetric(
                         "Borne de recharge",
                         formatPowerAbsW(live.evPowerW),
-                        Color(0xFFA78BFA),
+                        Color(0xFFA78BFA), sober, metricSp, sizing.labelSp.sp,
                     )
                 }
                 val price = priceAt(
                     tariff, Instant.ofEpochMilli(nowMs), zone, tempoColors,
                 )
-                if (custom.showTariff && price.priceEurKwh != null) {
+                if (custom.effectiveShowTariff &&
+                    price.priceEurKwh != null
+                ) {
                     Text(
                         "Prix en cours : ${price.label} · " +
                             String.format(
-                                Locale.FRANCE, "%.4f €/kWh", price.priceEurKwh,
+                                Locale.FRANCE, "%.4f €/kWh",
+                                price.priceEurKwh,
                             ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = IsyColors.TextSecondary,
                         maxLines = 1,
+                    )
+                }
+                // Live accessible sur le même écran, en bas de la
+                // colonne droite en rendu sobre.
+                if (sober) {
+                    LiveButton(
+                        activating = liveActivating,
+                        active = liveActive,
+                        remainingSec = liveRemainingSec,
+                        onToggle = onToggleLive,
                     )
                 }
             }
@@ -289,25 +425,55 @@ fun WallScreen(
 }
 
 @Composable
-private fun WallMetric(label: String, value: String, color: Color) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.titleMedium,
-            color = IsyColors.TextSecondary,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-        )
-        Text(
-            value,
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Bold,
-            color = color,
-            maxLines = 1,
-        )
+private fun WallMetric(
+    label: String,
+    value: String,
+    color: Color,
+    sober: Boolean = false,
+    valueSp: androidx.compose.ui.unit.TextUnit = 34.sp,
+    labelSp: androidx.compose.ui.unit.TextUnit = 16.sp,
+) {
+    if (sober) {
+        // Rendu sobre : libellé au-dessus, valeur centrée en
+        // très gros chiffres, lisible de loin.
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                label,
+                fontSize = labelSp,
+                color = IsyColors.TextSecondary,
+                maxLines = 1,
+            )
+            Text(
+                value,
+                fontSize = valueSp,
+                fontWeight = FontWeight.Bold,
+                color = color,
+                maxLines = 1,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                fontSize = labelSp,
+                color = IsyColors.TextSecondary,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            Text(
+                value,
+                fontSize = valueSp,
+                fontWeight = FontWeight.Bold,
+                color = color,
+                maxLines = 1,
+            )
+        }
     }
 }
 

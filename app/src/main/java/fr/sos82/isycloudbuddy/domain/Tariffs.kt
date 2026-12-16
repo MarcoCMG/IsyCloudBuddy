@@ -130,6 +130,12 @@ data class TariffSettings(
     val superOffPeakPrice: Double = TariffDefaults.SUPER_OFF_PEAK,
     /** Plage super creuses éditable ; peut traverser minuit. */
     val superOffPeakRange: HcRange = HcRange(2 * 60, 4 * 60),
+    /**
+     * Abonnement mensuel TTC en €/mois, éditable (v0.3.65).
+     * Défaut 0 : comportement et chiffres strictement inchangés.
+     * Proratisé au jour dans le coût du jour et le Bilan.
+     */
+    val subscriptionMonthlyEur: Double = 0.0,
 ) {
     fun tempoPrice(color: TempoColor, hc: Boolean): Double = when (color) {
         TempoColor.BLUE -> if (hc) tempoBlueHc else tempoBlueHp
@@ -763,13 +769,35 @@ data class EconomicBalance(
     val importCostEur: Double,
     val balanceEur: Double,
     val averageImportPrice: Double,
+    /** Part d'abonnement de la période (0 si non renseigné). */
+    val subscriptionEur: Double = 0.0,
 )
+
+/**
+ * Abonnement proratisé : jour = mensuel / jours du mois,
+ * mois = mensuel, année = mensuel x 12. Total : durée inconnue,
+ * 0 (libellé hors abonnement). Mensuel ≤ 0 : 0, inchangé.
+ */
+fun subscriptionForPeriod(
+    monthlyEur: Double,
+    period: Period,
+    date: LocalDate,
+): Double {
+    if (monthlyEur <= 0.0) return 0.0
+    return when (period) {
+        Period.DAY -> monthlyEur / date.lengthOfMonth()
+        Period.MONTH -> monthlyEur
+        Period.YEAR -> monthlyEur * 12.0
+        Period.TOTAL -> 0.0
+    }
+}
 
 fun economicBalance(
     productionKwh: Double,
     exportKwh: Double,
     breakdown: TariffBreakdown,
     feedInPrice: Double,
+    subscriptionEur: Double = 0.0,
 ): EconomicBalance? {
     val importCost = breakdown.importCostEur ?: return null
     val avgPrice = breakdown.averageImportPrice
@@ -781,8 +809,9 @@ fun economicBalance(
         selfValuedEur = selfValued,
         feedInGainEur = feedInGain,
         importCostEur = importCost,
-        balanceEur = selfValued + feedInGain - importCost,
+        balanceEur = selfValued + feedInGain - importCost - subscriptionEur,
         averageImportPrice = avgPrice,
+        subscriptionEur = subscriptionEur,
     )
 }
 

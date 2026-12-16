@@ -1,28 +1,38 @@
 # IsyCloudBuddy
 
-![Android Studio](https://img.shields.io/badge/Android%20Studio-Kotlin%20%2B%20Compose-3DDC84)
-
-Application Android native Kotlin + Jetpack Compose, développée sous Android Studio.
-
-> **Application communautaire non officielle** : ce n'est pas
-> l'application Materfrance, et le projet n'est affilié à aucun des
-> fabricants cités. Les noms de marques appartiennent à leurs
-> propriétaires respectifs ; ils sont cités uniquement pour décrire
-> la compatibilité.
-
 Application Android autonome de suivi et de pilotage d'une installation solaire
 Isypower (Materfrance), sans serveur Home Assistant.
 
-Développée par **SOS82** (Smart Energy & Automation) — code sous
-licence MIT, visuels réservés (voir [LICENSE](LICENSE) et
-[NOTICE.md](NOTICE.md)).
+Développée par **SOS82** (Smart Energy & Automation) — licence MIT.
 
-L'accès au cloud Isypower utilise l'interface de l'application
-officielle, avec votre propre compte : cette interface n'est pas
-documentée publiquement, elle peut donc évoluer ou être restreinte
-par l'éditeur du service à tout moment, sans préavis. L'application
-limite ses requêtes à des cadences sobres ; utilisez-la à vos
-risques.
+## Nouveautés 0.3.70
+
+- **Réglages réorganisés** : fini le long défilement. Un index d'un
+  écran avec 8 entrées et leur résumé, une recherche en haut
+  (tapez « tempo », « mural », « abonnement »…), et des sous-pages
+  courtes. Aucun réglage supprimé.
+- **Contrôles batteries sans attente** : les réglages ne sont plus
+  grisés pendant une lecture cloud, seulement pendant l'envoi
+  d'une commande.
+- **Mode mural sobre** : interrupteur « Rendu sobre » dans les
+  réglages du mode mural — maison en plein écran, quatre gros
+  chiffres à droite, heure en grand, ni prévision ni statistiques.
+  Le mural normal reste exactement celui d'avant. Bouton « Mural »
+  à droite du sélecteur Simple/Expert. Tailles adaptées au
+  téléphone comme à la tablette.
+- **Mises à jour des appareils Isypower** : nouvelle carte en fin
+  d'Accueil, détail par appareil existant avec sa version actuelle,
+  « aucune nouvelle mise à jour » quand tout est à jour.
+  Vérification au lancement uniquement.
+- **Coût du jour avec abonnement** : abonnement en €/mois éditable
+  dans les réglages tarif (0 par défaut, chiffres inchangés),
+  proratisé au jour, coût du jour affiché discrètement à côté du
+  bouton Live et cohérent dans le Bilan.
+- **Maison corrigée** : quand le bilan calculé tombait à 0 W à
+  tort, l'affichage retombe sur la consommation cloud lue,
+  source nommée en mode Expert.
+- **Bouton Live** : décompte seul, détail des rafraîchements en
+  mode Expert uniquement.
 
 ## Nouveautés 0.3.63
 
@@ -196,25 +206,7 @@ WillSpecIm pour son intégration F1ATB, référence du module Routeur.
 
 ## Licence
 
-Code sous licence MIT — voir le fichier [LICENSE](LICENSE).
-Attributions, projets de référence, bibliothèques et services de
-données : voir [NOTICE.md](NOTICE.md), y compris l'attribution
-Open-Meteo (CC BY 4.0) et l'open data de la CRE. Les illustrations
-intégrées (maison, logo SOS82, icônes) sont hors du périmètre MIT,
-tous droits réservés.
-
-## Compiler depuis les sources
-
-Prérequis : JDK 17 et Android SDK (API 35). Ouvrez le projet dans
-Android Studio, ou en ligne de commande :
-
-```bash
-./gradlew assembleDebug   # version testeurs (mise à jour GitHub active)
-./gradlew assembleDev     # variante dev, installable à côté
-./gradlew test            # tests unitaires
-```
-
-Aucun secret n'est embarqué : les identifiants de chaque utilisateur
-sont saisis dans l'application, chiffrés sur le téléphone, et envoyés
-uniquement aux services officiels concernés. La signature de vos
-builds vous appartient (clé de debug par défaut).
+MIT — voir le fichier `LICENSE`. Application communautaire non officielle :
+ce n'est pas l'application Materfrance. Les noms de marques (Materfrance,
+Isypower, Shelly, Solarman, Deye, Hoymiles, Enphase) appartiennent à leurs
+propriétaires respectifs.

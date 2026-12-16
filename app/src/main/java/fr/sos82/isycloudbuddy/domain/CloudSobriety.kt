@@ -20,6 +20,14 @@ object CloudSobriety {
     /** État firmware et Wi-Fi par appareil : 1 heure. */
     const val SLOW_DEVICE_TTL_MS = 60 * 60_000L
 
+    /**
+     * État des mises à jour firmware : vérifié uniquement au
+     * lancement de l'application (v0.3.65). Le cache est en
+     * mémoire, donc un TTL très long = une seule lecture par
+     * processus, jamais à chaque cycle.
+     */
+    const val UPGRADE_TTL_MS = 7L * 24 * 60 * 60_000L
+
     /** Page appareils (liste, états en ligne) : 15 minutes. */
     const val DEVICE_PAGE_TTL_MS = 15 * 60_000L
 

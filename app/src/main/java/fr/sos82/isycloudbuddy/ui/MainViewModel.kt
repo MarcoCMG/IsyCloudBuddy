@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.sos82.isycloudbuddy.data.ExternalApi
 import fr.sos82.isycloudbuddy.data.SecureStore
+import fr.sos82.isycloudbuddy.domain.houseDisplayW
 import fr.sos82.isycloudbuddy.domain.LiveMessagePolicy
 import fr.sos82.isycloudbuddy.domain.LiveModeController
 import fr.sos82.isycloudbuddy.provider.EnergyProvider
@@ -163,6 +164,12 @@ data class UiState(
     val selectedStationId: Long? = null,
     val refreshing: Boolean = false,
     val busy: Boolean = false,
+    /**
+     * Envoi d'une commande en cours (v0.3.70-dev) : seul état
+     * qui grise les contrôles. Un rafraîchissement (lecture)
+     * ne les grise plus.
+     */
+    val sendingControl: Boolean = false,
     val errorMessage: String? = null,
     val errorCode: String? = null,
     /** Note Expert discrète pendant une pause cloud 429/503. */
@@ -763,7 +770,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Le bouton Actualiser force aussi les sources locales,
         // indépendamment du cloud (et même pendant le live).
         viewModelScope.launch { fetchLocalSourcesNow() }
-        if (currentProvider == null || _state.value.refreshing) return
+        if (currentProvider == null || _state.value.refreshing ||
+            _state.value.sendingControl
+        ) return
         // Pendant le live, le poll léger fait foi : pas de relecture
         // complète concurrente qui surchargerait le cloud.
         if (liveController.isActive && !initial) return
@@ -1017,7 +1026,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         realAction: suspend (IzyClient) -> Unit,
         demoTransform: (Snapshot) -> Snapshot,
     ) {
-        if (_state.value.busy) return
+        if (_state.value.sendingControl) return
         if (_state.value.standalone) {
             _state.update {
                 it.copy(
@@ -1029,15 +1038,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, errorMessage = null, errorCode = null, infoMessage = null) }
+            _state.update {
+                it.copy(
+                    sendingControl = true,
+                    errorMessage = null,
+                    errorCode = null,
+                    infoMessage = null,
+                )
+            }
             try {
+                // Lecture en cours : les contrôles restent actifs
+                // pour préparer/confirmer, l'envoi attend la fin
+                // de la lecture pour ne pas écraser son résultat
+                // (borné, les délais cloud sont de 15-20 s).
+                var waitedMs = 0
+                while (_state.value.refreshing && waitedMs < 35_000) {
+                    kotlinx.coroutines.delay(200)
+                    waitedMs += 200
+                }
                 if (_state.value.demo) {
                     val current = _state.value.snapshot
                     if (current != null) {
                         _state.update { it.copy(snapshot = demoTransform(current)) }
                     }
                     _state.update {
-                        it.copy(busy = false, infoMessage = "$label : appliqué en mode démo (aucun envoi).")
+                        it.copy(sendingControl = false, infoMessage = "$label : appliqué en mode démo (aucun envoi).")
                     }
                 } else {
                     // Contrôles spécifiques Isypower : couplage assumé, voir
@@ -1050,7 +1075,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update {
                         it.copy(
                             snapshot = publish(snapshot),
-                            busy = false,
+                            sendingControl = false,
                             fromCache = false,
                             infoMessage = "$label : commande envoyée, état relu depuis le cloud.",
                         )
@@ -1060,7 +1085,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update {
                     it.copy(
-                        busy = false,
+                        sendingControl = false,
                         errorMessage = "$label : ${userMessage(e)}",
                         errorCode = (e as? IzyException)?.diagnosticCode,
                     )
@@ -2101,7 +2126,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 stationId = station.stationId,
                 atMs = snapshot.fetchedAtMs,
                 pvPowerW = station.live.totalPvPowerW,
-                consumptionW = station.live.consumptionW,
+                consumptionW = houseDisplayW(station.live),
                 gridPowerW = station.live.gridPowerW,
                 batteryPowerW = station.live.batteryPowerW,
                 evPowerW = station.live.evPowerW,
