@@ -1,9 +1,24 @@
 # IsyCloudBuddy
 
+> **Application communautaire non officielle** : ce n'est pas
+> l'application Materfrance, et le projet n'est affilié à aucun des
+> fabricants cités. Les noms de marques appartiennent à leurs
+> propriétaires respectifs ; ils sont cités uniquement pour décrire
+> la compatibilité.
+
 Application Android autonome de suivi et de pilotage d'une installation solaire
 Isypower (Materfrance), sans serveur Home Assistant.
 
-Développée par **SOS82** (Smart Energy & Automation) — licence MIT.
+Développée par **SOS82** (Smart Energy & Automation) — code sous
+licence MIT, visuels réservés (voir [LICENSE](LICENSE) et
+[NOTICE.md](NOTICE.md)).
+
+L'accès au cloud Isypower utilise l'interface de l'application
+officielle, avec votre propre compte : cette interface n'est pas
+documentée publiquement, elle peut donc évoluer ou être restreinte
+par l'éditeur du service à tout moment, sans préavis. L'application
+limite ses requêtes à des cadences sobres ; utilisez-la à vos
+risques.
 
 ## Nouveautés 0.3.62
 
@@ -164,7 +179,25 @@ WillSpecIm pour son intégration F1ATB, référence du module Routeur.
 
 ## Licence
 
-MIT — voir le fichier `LICENSE`. Application communautaire non officielle :
-ce n'est pas l'application Materfrance. Les noms de marques (Materfrance,
-Isypower, Shelly, Solarman, Deye, Hoymiles, Enphase) appartiennent à leurs
-propriétaires respectifs.
+Code sous licence MIT — voir le fichier [LICENSE](LICENSE).
+Attributions, projets de référence, bibliothèques et services de
+données : voir [NOTICE.md](NOTICE.md), y compris l'attribution
+Open-Meteo (CC BY 4.0) et l'open data de la CRE. Les illustrations
+intégrées (maison, logo SOS82, icônes) sont hors du périmètre MIT,
+tous droits réservés.
+
+## Compiler depuis les sources
+
+Prérequis : JDK 17 et Android SDK (API 35). Ouvrez le projet dans
+Android Studio, ou en ligne de commande :
+
+```bash
+./gradlew assembleDebug   # version testeurs (mise à jour GitHub active)
+./gradlew assembleDev     # variante dev, installable à côté
+./gradlew test            # tests unitaires
+```
+
+Aucun secret n'est embarqué : les identifiants de chaque utilisateur
+sont saisis dans l'application, chiffrés sur le téléphone, et envoyés
+uniquement aux services officiels concernés. La signature de vos
+builds vous appartient (clé de debug par défaut).
