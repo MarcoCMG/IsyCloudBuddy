@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Variante DEV (v0.3.31) : nom distinct sur l'écran d'accueil. -->
+<resources>
+    <string name="app_name">IsyCloudBuddy Dev</string>
+    <string name="widget_name">IsyCloudBuddy Dev — flux</string>
+</resources>

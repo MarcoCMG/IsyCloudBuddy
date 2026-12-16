@@ -1,25 +1,101 @@
 # IsyCloudBuddy
-Votre installation solaire Isypower en direct, sans serveur, chiffres recoupés
-
-
-<img width="727" height="1419" alt="image" src="https://github.com/user-attachments/assets/79d23ff5-e8a2-4eae-8d49-d33f66b45dda" />
-
-
-
-
-# IsyCloudBuddy
 
 Application Android autonome de suivi et de pilotage d'une installation solaire
 Isypower (Materfrance), sans serveur Home Assistant.
 
 Développée par **SOS82** (Smart Energy & Automation) — licence MIT.
 
+## Nouveautés 0.3.62
+
+- **Faux message de démarrage supprimé** : après une mise à jour,
+  l'écran « lancement précédent interrompu » pouvait apparaître alors
+  que tout allait bien. Il ne s'affiche plus que sur une vraie
+  interruption avant l'affichage de l'interface.
+
+## Nouveautés 0.3.61
+
+- **Aide pas à pas pour ajouter vos appareils** : nouveau chapitre du
+  guide, une procédure numérotée par appareil (compte Isypower, sans
+  compte, Deye local et cloud, Shelly, OpenDTU, Enphase, Titan local,
+  routeur F1ATB, compteur MR1), accessible aussi depuis l'écran
+  « Ajouter un appareil ». Guide entièrement aéré, plus lisible.
+- **Ajout Deye local fiabilisé** : les profils connus sont essayés
+  automatiquement un par un, une source illisible n'est plus
+  enregistrée, et le message d'erreur Modbus 5 dit ce qu'il signifie
+  vraiment (appareil occupé).
+- **Barre de statut Android** : le titre et le bouton paramètres ne se
+  mélangent plus avec le bandeau supérieur, en portrait comme en
+  paysage.
+- **Mode mural personnalisable** : choix d'afficher ou non prévision,
+  tarif, heure et détail, dans Réglages → Mode mural.
+- **Séparation production toit / sol** : deux modes au choix, par
+  appareil ou partage simple estimé au prorata des kWc déclarés,
+  total inchangé.
+
+## Nouveautés 0.3.60
+
+- **Mise à jour automatique au lancement** : le contrôle part désormais
+  à chaque lancement à froid, même si une version a été déposée pendant
+  que l'application était fermée. En mode Expert, la carte « Mises à
+  jour testeurs » du guide affiche le diagnostic du dernier contrôle
+  automatique (heure, déclencheur, décision, résultat).
+
+## Nouveautés 0.3.59
+
+- **Mise à jour automatique corrigée** : une version déposée pendant que
+  l'application reste ouverte est désormais découverte toute seule
+  (contrôle reprogrammé toutes les 5 minutes au premier plan), sans
+  devoir vérifier manuellement dans le guide.
+
+## Nouveautés 0.3.58
+
+- **Accueil allégé** : la prévision solaire sort de l'image, en ligne
+  discrète dessous ; pastilles plus légères et translucides, maison et
+  décor dégagés, **transparence des pastilles réglable** dans
+  Réglages → Maison personnalisée.
+- **La villa suit vos panneaux** : toit seul, sol seul ou les deux selon
+  les cases cochées (option inactive si vous avez inséré votre propre
+  photo). Panneaux toit/sol décochés : valeur et flux retirés de
+  l'Accueil, total PV réel conservé avec mention « part masquée incluse ».
+- **Placement des équipements** aussi sur la villa par défaut, pas
+  seulement sur photo personnalisée.
+- **Micro-onduleur sur prise backup Titan** : si vous branchez un
+  micro-onduleur en production sur la prise backup, l'application peut
+  l'afficher (puissance et énergie du jour lues en local), **uniquement
+  à votre demande**, par Titan — désactivé par défaut pour éviter tout
+  doublon si l'appareil remonte déjà par son connecteur.
+- Calage des pages corrigé au clic sur la barre du bas ; libellé
+  « Production » entier même avec sept modules.
+
+## Nouveautés 0.3.49
+
+- **Programmes batteries cloud Isypower** : liste, activation, création,
+  modification et suppression des programmes, anneau 24 h par programme,
+  modèles HC nuit et Tempo rouge (charge HC + pilotage automatique en HP).
+- **Alerte veille de jour rouge Tempo** : proposition d'activer le programme
+  Tempo, jamais de bascule silencieuse.
+- **Heures super creuses éditables** (désactivées par défaut), en plus de
+  HP/HC et Tempo.
+- **SOH et cycles par élément** Titan et Links, lus en local.
+- **État LED Titan** affiché, **mise à jour firmware disponible** signalée
+  par appareil, avec option « Oublier pour la journée ».
+- **Smart Meter Isypower monophasé / triphasé** : rôle des sondes
+  (Linky, production, phases L1/L2/L3) et graphiques adaptés.
+- Puissance réseau de la courbe cloud du jour corrigée.
+
 ## Ce que fait l'application
 
 - **Accueil** : scène illustrée de la maison avec les flux énergétiques en direct
   (production solaire, consommation, batterie, réseau, borne de recharge).
 - **Production** : courbes du jour par source, historique jour / mois / année.
-- **Batteries** : état de charge et flux de chaque batterie Titan.
+- **Batteries** : état de charge et flux de chaque batterie Titan, métriques
+  et commandes sur des écrans séparés, et **planification** des modes :
+  règles par plage horaire, modèles Tempo prêts à ajuster, récapitulatif
+  visuel de votre journée planifiée sur 24 h. Les règles partent depuis
+  l'appareil où l'application est installée, qui doit rester allumé et
+  connecté (mode tablette toujours connectée disponible).
+- **Routeur solaire F1ATB** (si vous en avez un) : puissance routée,
+  températures, ouvertures par action, et pilotage des actions, en local.
 - **Bilan** : énergies du jour et des jours passés, coûts selon votre contrat
   (Base, Heures Pleines / Heures Creuses, Tempo), économies, export CSV.
 - **Appareils** : tous vos équipements, avec détection automatique sur le
@@ -36,6 +112,8 @@ Développée par **SOS82** (Smart Energy & Automation) — licence MIT.
 - **Micro-onduleurs Enphase** via la passerelle Envoy / IQ Gateway en local.
 - **Compteurs Shelly** (Smart Meter) en local ou en cloud, et **Solarman
   MR1-D5-W** en local, avec choix du compteur réseau qui fait foi.
+- **Routeur solaire F1ATB** en local, sans broker : lecture et pilotage
+  directs sur votre réseau domestique.
 
 ## Téléchargement et installation (version testeurs)
 
@@ -55,19 +133,25 @@ Les versions de test se trouvent dans le dossier
 
 ## Mises à jour automatiques (testeurs)
 
-À partir de la version 0.3.20, l'application vérifie une fois par jour si une
-version plus récente est déposée dans le dossier `download/` de ce dépôt. Si
+À partir de la version 0.3.24, l'application vérifie, au lancement et à
+chaque retour au premier plan (au plus une fois toutes les 5 minutes), si une version
+plus récente est déposée dans le dossier `download/` de ce dépôt. Si
 c'est le cas, elle vous la propose : le téléchargement et l'installation ne se
-font qu'à votre demande, jamais automatiquement. La vérification peut être
-désactivée dans les Réglages.
+font qu'à votre demande, jamais automatiquement. Tant qu'une version plus
+récente n'est pas téléchargée, une pastille discrète s'affiche à côté du
+numéro de version dans le titre. La vérification manuelle et l'interrupteur
+de la vérification automatique se trouvent en tête du **Guide et à propos**.
 
 ## Vie privée
 
 - Vos identifiants sont saisis uniquement dans l'application, chiffrés sur
   votre téléphone, et envoyés uniquement aux services officiels concernés
   (Isypower, Solarman, Shelly, Enphase…).
-- Les lectures locales (Titan, Deye, Hoymiles, Enphase, Shelly, Solarman)
-  restent sur votre réseau domestique.
+- Les lectures locales (Titan, Deye, Hoymiles, Enphase, Shelly, Solarman,
+  F1ATB) restent sur votre réseau domestique. L'interface locale du routeur
+  F1ATB ne demande pas de mot de passe : elle n'est joignable que depuis
+  votre réseau, et l'application ne contacte que l'adresse que vous avez
+  saisie ou détectée.
 - Aucun compte SOS82, aucun serveur intermédiaire, aucune télémétrie.
 - La vérification de mise à jour ne contacte que GitHub, sans envoyer
   d'identifiant ni de donnée personnelle.
@@ -75,10 +159,28 @@ désactivée dans les Réglages.
 ## Remerciements
 
 Merci à Khirale, Matthieu et Stefan pour leur travail communautaire autour
-d'Isypower et de Home Assistant, et à Tim de MaterFrance pour son aide.
+d'Isypower et de Home Assistant, à Tim de MaterFrance pour son aide, et à
+WillSpecIm pour son intégration F1ATB, référence du module Routeur.
 
 ## Licence
 
-MIT — voir le fichier `LICENSE`. Application non officielle, sans lien avec
-Materfrance, Isypower, Shelly, Solarman, Deye, Hoymiles ou Enphase. Les noms
-de marques appartiennent à leurs propriétaires respectifs.
+MIT — voir le fichier `LICENSE`. Application communautaire non officielle :
+ce n'est pas l'application Materfrance. Les noms de marques (Materfrance,
+Isypower, Shelly, Solarman, Deye, Hoymiles, Enphase) appartiennent à leurs
+propriétaires respectifs.
+
+## Compiler depuis les sources
+
+Prérequis : JDK 17 et Android SDK (API 35). Ouvrez le projet dans
+Android Studio, ou en ligne de commande :
+
+```bash
+./gradlew assembleDebug   # version testeurs (mise à jour GitHub active)
+./gradlew assembleDev     # variante dev, installable à côté
+./gradlew test            # tests unitaires
+```
+
+Aucun secret n'est embarqué : les identifiants de chaque utilisateur
+sont saisis dans l'application, chiffrés sur le téléphone, et envoyés
+uniquement aux services officiels concernés. La signature de vos
+builds vous appartient (clé de debug par défaut).

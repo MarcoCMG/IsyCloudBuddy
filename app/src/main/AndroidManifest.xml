@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Détection des appareils locaux (v0.3.9), sur demande explicite
+         uniquement : état Wi-Fi et réception mDNS. Aucune localisation. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Notifications locales, demandée à l'activation dans les Réglages. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Surveillance renforcée optionnelle (v0.3.15), désactivée par
+         défaut, démarrée sur action utilisateur. Type specialUse :
+         dataSync est plafonné à 6 h/24 h sous Android 15. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Alarmes exactes du planificateur batteries (v0.3.28) :
+         accordées par l'utilisateur dans les réglages système,
+         demandées honnêtement dans l'onglet Planification.
+         Refus = repli différé WorkManager, dit dans l'app. -->
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+    <application
+        android:name=".IsyCloudBuddyApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.IsyCloudBuddy"
+        android:usesCleartextTraffic="false">
+
+        <provider
+            android:name=".CrashGuardProvider"
+            android:authorities="${applicationId}.crashguard"
+            android:exported="false"
+            android:initOrder="1000" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".notify.EnhancedMonitoringService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Surveillance énergétique locale à la demande de l'utilisateur : relevés de son installation solaire et alertes quasi immédiates" />
+        </service>
+
+        <receiver
+            android:name=".notify.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Réveil du planificateur à l'échéance (alarme exacte)
+             et réarmement si l'heure ou le fuseau change. -->
+        <receiver
+            android:name=".notify.PlannerAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action
+                    android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Widget écran d'accueil (RemoteViews). -->
+        <receiver
+            android:name=".widget.IsyWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_isy_info" />
+        </receiver>
+    </application>
+
+</manifest>

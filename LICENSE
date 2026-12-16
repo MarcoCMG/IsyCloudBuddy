@@ -1,6 +1,20 @@
 MIT License
 
-Copyright (c) 2026 MARCO CMG
+Copyright (c) 2026 SOS82
+
+Portions of the network logic are ported from the Home Assistant integration
+StefanPlizga/izypower_cloud, Copyright (c) StefanPlizga, also distributed
+under the MIT License (https://github.com/StefanPlizga/izypower_cloud).
+
+Portions of the local Titan and MR1 meter logic are ported from the
+integrations of Khirale (khirale/izypower_titan,
+khirale/MR1-D5-W_logger_Solarman_MaterFrance), Copyright (c) Khirale,
+also distributed under the MIT License.
+
+Portions of the F1ATB router logic are ported from the Home Assistant
+integration WillSpecIm/Integration-f1atb, Copyright (c) WillSpecIm,
+also distributed under the MIT License
+(https://github.com/WillSpecIm/Integration-f1atb).
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

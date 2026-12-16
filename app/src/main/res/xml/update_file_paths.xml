@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- APK testeur téléchargé dans le cache privé (v0.3.20),
+     remis à l'installeur Android via FileProvider (build debug
+     uniquement, voir src/debug/AndroidManifest.xml). -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

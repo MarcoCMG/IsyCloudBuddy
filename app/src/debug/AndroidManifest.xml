@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifeste du build DEBUG / testeurs uniquement (v0.3.20).
+  La mise à jour testeurs depuis GitHub exige la permission
+  d'installation et un FileProvider pour remettre l'APK téléchargé
+  à l'installeur Android standard. Le build release (Play Store)
+  ne déclare ni l'une ni l'autre : aucune installation hors Play.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission
+        android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
+    </application>
+
+</manifest>
