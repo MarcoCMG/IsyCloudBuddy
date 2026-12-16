@@ -5,6 +5,48 @@ Isypower (Materfrance), sans serveur Home Assistant.
 
 Développée par **SOS82** (Smart Energy & Automation) — licence MIT.
 
+## Nouveautés 0.3.62
+
+- **Faux message de démarrage supprimé** : après une mise à jour,
+  l'écran « lancement précédent interrompu » pouvait apparaître alors
+  que tout allait bien. Il ne s'affiche plus que sur une vraie
+  interruption avant l'affichage de l'interface.
+
+## Nouveautés 0.3.61
+
+- **Aide pas à pas pour ajouter vos appareils** : nouveau chapitre du
+  guide, une procédure numérotée par appareil (compte Isypower, sans
+  compte, Deye local et cloud, Shelly, OpenDTU, Enphase, Titan local,
+  routeur F1ATB, compteur MR1), accessible aussi depuis l'écran
+  « Ajouter un appareil ». Guide entièrement aéré, plus lisible.
+- **Ajout Deye local fiabilisé** : les profils connus sont essayés
+  automatiquement un par un, une source illisible n'est plus
+  enregistrée, et le message d'erreur Modbus 5 dit ce qu'il signifie
+  vraiment (appareil occupé).
+- **Barre de statut Android** : le titre et le bouton paramètres ne se
+  mélangent plus avec le bandeau supérieur, en portrait comme en
+  paysage.
+- **Mode mural personnalisable** : choix d'afficher ou non prévision,
+  tarif, heure et détail, dans Réglages → Mode mural.
+- **Séparation production toit / sol** : deux modes au choix, par
+  appareil ou partage simple estimé au prorata des kWc déclarés,
+  total inchangé.
+
+## Nouveautés 0.3.60
+
+- **Mise à jour automatique au lancement** : le contrôle part désormais
+  à chaque lancement à froid, même si une version a été déposée pendant
+  que l'application était fermée. En mode Expert, la carte « Mises à
+  jour testeurs » du guide affiche le diagnostic du dernier contrôle
+  automatique (heure, déclencheur, décision, résultat).
+
+## Nouveautés 0.3.59
+
+- **Mise à jour automatique corrigée** : une version déposée pendant que
+  l'application reste ouverte est désormais découverte toute seule
+  (contrôle reprogrammé toutes les 5 minutes au premier plan), sans
+  devoir vérifier manuellement dans le guide.
+
 ## Nouveautés 0.3.58
 
 - **Accueil allégé** : la prévision solaire sort de l'image, en ligne
