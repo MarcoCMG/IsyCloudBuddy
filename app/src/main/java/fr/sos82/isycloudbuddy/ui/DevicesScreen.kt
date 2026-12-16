@@ -110,11 +110,16 @@ fun DevicesScreen(
         }?.let { data to it }
     }
 
+    val barInsets = LocalBarInsets.current
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(
+                start = 16.dp, end = 16.dp,
+                top = 10.dp + barInsets.top,
+                bottom = 10.dp + barInsets.bottom,
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {

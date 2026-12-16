@@ -70,11 +70,16 @@ fun ProductionScreen(
         device.pvStrings.map { pv -> Triple(device.name, pv.name, pv.powerW ?: 0.0) }
     }
 
+    val barInsets = LocalBarInsets.current
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(
+                start = 16.dp, end = 16.dp,
+                top = 12.dp + barInsets.top,
+                bottom = 12.dp + barInsets.bottom,
+            ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         BentoCard(modifier = Modifier.fillMaxWidth()) {

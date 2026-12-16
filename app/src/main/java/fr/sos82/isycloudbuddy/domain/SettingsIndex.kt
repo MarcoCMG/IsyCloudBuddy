@@ -27,7 +27,8 @@ enum class SettingsSection(
     DISPLAY_WALL(
         "Affichage et mode mural",
         "affichage simple expert mural tablette sobre epure " +
-            "luminosite nuit heure pastilles chiffres droite",
+            "luminosite nuit heure pastilles chiffres droite " +
+            "bandeaux translucides opaque transparence",
     ),
     HOUSE(
         "Maison personnalisée",

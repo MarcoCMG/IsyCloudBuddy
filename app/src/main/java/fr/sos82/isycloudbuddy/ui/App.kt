@@ -56,9 +56,11 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -73,6 +75,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -367,17 +371,351 @@ private fun MainScaffold(
         )
         return
     }
+    // Contenu principal, composé sous les bandeaux translucides :
+    // chaque écran tient compte de LocalBarInsets dans ses marges
+    // de défilement (v0.3.71-dev).
+    @Composable
+    fun MainContent() {
+        Box(modifier = Modifier.fillMaxSize()) {
+                if (showHeroEditor && station != null) {
+                    HeroPlacementEditor(
+                        vm = vm,
+                        station = station,
+                        custom = state.heroCustom,
+                        photo = heroPhoto,
+                        onClose = { showHeroEditor = false },
+                        panelSettings = state.forecastSettings,
+                    )
+                } else if (showSettings) {
+                    SettingsScreen(
+                        vm = vm,
+                        currentTabLabel = tab.label,
+                        onOpenGuide = onOpenGuide,
+                        onClose = { showSettings = false },
+                        initialSection = settingsInitialSection,
+                        wallNightDim = wallNightDim,
+                        onWallNightDimChange = { wallNightDim = it },
+                        onOpenWall = {
+                            showSettings = false
+                            showWall = true
+                        },
+                        onOpenHeroEditor = {
+                            showSettings = false
+                            showHeroEditor = true
+                        },
+                    )
+                } else if (station == null) {
+                    val barInsets = LocalBarInsets.current
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                start = 16.dp, end = 16.dp,
+                                top = 16.dp + barInsets.top,
+                                bottom = 16.dp + barInsets.bottom,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        BentoCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "Aucune centrale n'a été remontée par le cloud Isypower " +
+                                    "pour ce compte. Vérifiez que votre installation y est " +
+                                    "bien enregistrée, puis actualisez.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = IsyColors.TextSecondary,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            AccentButton(
+                                text = "Actualiser",
+                                onClick = { vm.refresh() },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            GhostButton(
+                                text = "Se déconnecter",
+                                onClick = { vm.logout() },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    // V0.3.26 : glissement horizontal entre modules,
+                    // dans les deux sens. Les gestes existants
+                    // gardent la main sur leur zone : défilement
+                    // vertical des pages, chips horizontales,
+                    // curseurs des graphiques. Aucune page voisine
+                    // composée à l'avance (beyondViewport = 0).
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 0,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                    when (visibleTabs.getOrElse(page) { Tab.HOME }) {
+                        Tab.HOME -> DashboardScreen(
+                            station = station,
+                            fetchedAtMs = state.snapshot?.fetchedAtMs ?: 0L,
+                            fromCache = state.fromCache,
+                            demo = state.demo,
+                            history = state.history,
+                            socLowPercent = state.settings.socLowPercent,
+                            socHighPercent = state.settings.socHighPercent,
+                            tariff = state.tariff,
+                            tempoColors = state.tempoColors,
+                            onOpenWall = { showWall = true },
+                            liveActivating = state.liveActivating,
+                            liveActive = state.liveActive,
+                            liveRemainingSec = state.liveRemainingSec,
+                            onToggleLive = { vm.toggleLiveMode() },
+                            forecast = state.forecast,
+                            forecastSettings = state.forecastSettings,
+                            expert = state.settings.expertMode,
+                            standalone = state.standalone,
+                            hasSources = state.pvSources.isNotEmpty() ||
+                                state.meterSources.isNotEmpty() ||
+                                state.titanConfigs.isNotEmpty(),
+                            heroCustom = state.heroCustom,
+                            heroPhoto = heroPhoto,
+                            onExpertChange = { vm.setExpertMode(it) },
+                            dayCurveHidden = vm.statsSelection()
+                                .filter { it.startsWith("daycurve:") }
+                                .toSet(),
+                            onToggleDayCurve = {
+                                vm.toggleStatsSelection(it)
+                            },
+                            dayCurveSource =
+                                state.settings.dayCurveSource,
+                            dayCurveCloudAvailable =
+                                !state.demo && !state.standalone,
+                            dayCurveCloudEntry = state.pastCloudCurves[
+                                java.time.LocalDate.now().toString()
+                            ],
+                            dayCurveCloudLoading =
+                                state.pastCloudCurveLoading ==
+                                    java.time.LocalDate.now()
+                                        .toString(),
+                            dayCurveExternalLabels = buildList {
+                                state.pvSources
+                                    .filter { it.enabled }
+                                    .forEach { add(it.label) }
+                                state.meterSources
+                                    .filter { it.enabled }
+                                    .forEach { add(it.label) }
+                                state.titanConfigs
+                                    .filter { it.enabled }
+                                    .forEach {
+                                        add(it.label + " (local)")
+                                    }
+                            },
+                            refreshMinutes = state.refreshMinutes,
+                            cloudRateLimitNote = state.cloudRateLimitNote,
+                            smartMeter = state.smartMeter,
+                            titanData = state.titanData,
+                            onDayCurveSourceChange = {
+                                vm.setDayCurveSource(it)
+                            },
+                            onLoadDayCurveCloud = {
+                                vm.loadPastCloudCurve(
+                                    station.stationId,
+                                    java.time.LocalDate.now(),
+                                )
+                            },
+                            onRetryDayCurveCloud = {
+                                vm.loadPastCloudCurve(
+                                    station.stationId,
+                                    java.time.LocalDate.now(),
+                                    force = true,
+                                )
+                            },
+                            onNavigate = { target ->
+                                navigateTo(when (target) {
+                                    HeroTarget.PRODUCTION -> Tab.PRODUCTION
+                                    HeroTarget.BILAN -> Tab.BILAN
+                                    HeroTarget.BATTERIES -> Tab.BATTERIES
+                                    HeroTarget.DEVICES -> Tab.DEVICES
+                                    HeroTarget.EVSE -> Tab.EVSE
+                                })
+                            },
+                        )
+                        Tab.PRODUCTION -> ProductionScreen(
+                            station = station,
+                            forecast = state.forecast,
+                            forecastSettings = state.forecastSettings,
+                            history = state.history,
+                            demo = state.demo,
+                            standalone = state.standalone,
+                            pvConnectors = state.snapshot?.pvConnectors.orEmpty(),
+                            onOpenPanelSetup = {
+                                settingsInitialSection =
+                                    fr.sos82.isycloudbuddy.domain
+                                        .SettingsSection.FORECAST
+                                showSettings = true
+                            },
+                            expert = state.settings.expertMode,
+                            pvSamples = state.pvSamples,
+                            pvSources = state.pvSources,
+                            isypowerFetchedAtMs = state.snapshot?.fetchedAtMs ?: 0L,
+                            refreshMinutes = state.refreshMinutes,
+                            nowMs = state.nowMs,
+                            pastCloudCurves = state.pastCloudCurves,
+                            pastCloudCurveLoading = state.pastCloudCurveLoading,
+                            pastCloudCurveLoadingSinceMs =
+                                state.pastCloudCurveLoadingSinceMs,
+                            onLoadPastCloudCurve = { id, date ->
+                                vm.loadPastCloudCurve(id, date)
+                            },
+                            onRetryPastCloudCurve = { id, date ->
+                                vm.loadPastCloudCurve(
+                                    id, date, force = true,
+                                )
+                            },
+                        )
+                        Tab.BATTERIES -> BatteriesScreen(
+                            vm = vm,
+                            station = station,
+                            busy = state.sendingControl,
+                            refreshing = state.refreshing,
+                            demo = state.demo,
+                            standalone = state.standalone,
+                            expert = state.settings.expertMode,
+                            tariff = state.tariff,
+                            onControl = { label, realAction, demoTransform ->
+                                vm.performControl(label, realAction, demoTransform)
+                            },
+                        )
+                        Tab.BILAN -> BilanScreen(
+                            f1atbData = state.f1atbData,
+                            station = station,
+                            tariff = state.tariff,
+                            tempoColors = state.tempoColors,
+                            history = state.history,
+                            demo = state.demo,
+                            expert = state.settings.expertMode,
+                            standalone = state.standalone,
+                            pvSamples = state.pvSamples,
+                            pvSources = state.pvSources,
+                            pastShellyDays = state.pastShellyDays,
+                            pastShellyLoading = state.pastShellyLoading,
+                            onLoadPastShellyDay = { vm.loadPastShellyDay(it) },
+                            pastCloudPeriods = state.pastCloudPeriods,
+                            pastCloudLoading = state.pastCloudLoading,
+                            pastCloudLoadingSinceMs =
+                                state.pastCloudLoadingSinceMs,
+                            pastCloudCurveLoading =
+                                state.pastCloudCurveLoading,
+                            pastCloudCurveLoadingSinceMs =
+                                state.pastCloudCurveLoadingSinceMs,
+                            onLoadPastCloudPeriod = { id, period, anchor ->
+                                vm.loadPastCloudPeriod(id, period, anchor)
+                            },
+                            cloudKey = { id, period, anchor ->
+                                vm.pastCloudKey(id, period, anchor)
+                            },
+                            statsSelection = vm.statsSelection(),
+                            onToggleStatsSelection = {
+                                vm.toggleStatsSelection(it)
+                            },
+                            meterSources = state.meterSources,
+                            meterData = state.meterData,
+                            gridChoice = state.gridMeterChoice,
+                            pastDeviceStats = state.pastDeviceStats,
+                            pastDeviceStatsLoading =
+                                state.pastDeviceStatsLoading,
+                            onLoadDeviceStats = { id, date ->
+                                vm.loadPastDeviceStats(id, date)
+                            },
+                            pastMeterDays = state.pastMeterDays,
+                            onLoadMeterDays = { vm.loadPastMeterDays(it) },
+                            pastCloudCurves = state.pastCloudCurves,
+                            onLoadPastCloudCurve = { id, date ->
+                                vm.loadPastCloudCurve(id, date)
+                            },
+                            onRetryPastCloud = { id, period, anchor ->
+                                vm.loadPastCloudPeriod(
+                                    id, period, anchor, force = true,
+                                )
+                                if (period ==
+                                    fr.sos82.isycloudbuddy.domain
+                                        .Period.DAY
+                                ) {
+                                    vm.loadPastCloudCurve(
+                                        id, anchor, force = true,
+                                    )
+                                }
+                            },
+                        )
+                        Tab.EVSE -> EvseScreen(
+                            vm = vm,
+                            station = station,
+                            busy = state.sendingControl,
+                            demo = state.demo,
+                            tariff = state.tariff,
+                            tempoColors = state.tempoColors,
+                            history = state.history,
+                            expert = state.settings.expertMode,
+                            onControl = { label, realAction, demoTransform ->
+                                vm.performControl(label, realAction, demoTransform)
+                            },
+                        )
+                        Tab.ROUTER -> RouterScreen(
+                            vm = vm,
+                            expert = state.settings.expertMode,
+                        )
+                        Tab.DEVICES -> DevicesScreen(
+                            vm = vm,
+                            station = station,
+                            pvConnectors = state.snapshot?.pvConnectors.orEmpty(),
+                            busy = state.sendingControl,
+                            onControl = { label, realAction, demoTransform ->
+                                vm.performControl(label, realAction, demoTransform)
+                            },
+                            onRename = { key, alias -> vm.rename(key, alias) },
+                            onOpenEvse = { navigateTo(Tab.EVSE) },
+                            onOpenRouter = { navigateTo(Tab.ROUTER) },
+                            onOpenGuide = onOpenGuide,
+                        )
+                    }
+                    }
+                }
+            }
+        }
 
-    Scaffold(
-        containerColor = IsyColors.Background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(IsyColors.Background)
-                    .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp)
-            ) {
+
+    // Bandeaux en surimpression (v0.3.71-dev, option
+    // v0.3.72 éteinte par défaut) : translucides seulement
+    // si l'utilisateur active l'option, opaques sinon. Les
+    // écrans ajoutent les hauteurs mesurées à leurs marges
+    // de défilement pour que rien ne soit coupé au repos.
+    // Les insets système restent gérés à la racine
+    // (safeDrawing, v0.3.61-dev), inchangés.
+    var topBarHeight by remember { mutableStateOf(66.dp) }
+    var bottomBarHeight by remember { mutableStateOf(80.dp) }
+    val barDensity = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(IsyColors.Background),
+    ) {
+        // Contenu d'abord, bandeaux par-dessus.
+        CompositionLocalProvider(
+            LocalBarInsets provides BarInsets(
+                top = topBarHeight,
+                bottom = bottomBarHeight,
+            ),
+        ) {
+            MainContent()
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .onSizeChanged { size ->
+                    topBarHeight = with(barDensity) {
+                        size.height.toDp()
+                    }
+                }
+                .background(topBarColor(state.settings.translucentBars))
+                .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp)
+        ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         modifier = Modifier
@@ -606,11 +944,36 @@ private fun MainScaffold(
                     MessageBanner(message, IsyColors.AccentGreen) { vm.clearMessages() }
                 }
                 UpdateBanner(updateManager, state.settings.expertMode)
-            }
-        },
-        bottomBar = {
+            // Filet discret : sépare le bandeau du contenu
+            // qui défile dessous, sans le rigidifier.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(TopBarDividerColor),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { size ->
+                    bottomBarHeight = with(barDensity) {
+                        size.height.toDp()
+                    }
+                },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(BottomBarDividerColor),
+            )
             NavigationBar(
-                containerColor = IsyColors.Surface,
+                containerColor = bottomBarColor(
+                    state.settings.translucentBars,
+                ),
+                tonalElevation = 0.dp,
                 windowInsets = WindowInsets(0, 0, 0, 0),
             ) {
                 // Libellés entiers sur une ligne, même à 7 modules
@@ -650,310 +1013,10 @@ private fun MainScaffold(
                     )
                 }
             }
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            if (showHeroEditor && station != null) {
-                HeroPlacementEditor(
-                    vm = vm,
-                    station = station,
-                    custom = state.heroCustom,
-                    photo = heroPhoto,
-                    onClose = { showHeroEditor = false },
-                    panelSettings = state.forecastSettings,
-                )
-            } else if (showSettings) {
-                SettingsScreen(
-                    vm = vm,
-                    currentTabLabel = tab.label,
-                    onOpenGuide = onOpenGuide,
-                    onClose = { showSettings = false },
-                    initialSection = settingsInitialSection,
-                    wallNightDim = wallNightDim,
-                    onWallNightDimChange = { wallNightDim = it },
-                    onOpenWall = {
-                        showSettings = false
-                        showWall = true
-                    },
-                    onOpenHeroEditor = {
-                        showSettings = false
-                        showHeroEditor = true
-                    },
-                )
-            } else if (station == null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    BentoCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "Aucune centrale n'a été remontée par le cloud Isypower " +
-                                "pour ce compte. Vérifiez que votre installation y est " +
-                                "bien enregistrée, puis actualisez.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = IsyColors.TextSecondary,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        AccentButton(
-                            text = "Actualiser",
-                            onClick = { vm.refresh() },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        GhostButton(
-                            text = "Se déconnecter",
-                            onClick = { vm.logout() },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            } else {
-                // V0.3.26 : glissement horizontal entre modules,
-                // dans les deux sens. Les gestes existants
-                // gardent la main sur leur zone : défilement
-                // vertical des pages, chips horizontales,
-                // curseurs des graphiques. Aucune page voisine
-                // composée à l'avance (beyondViewport = 0).
-                HorizontalPager(
-                    state = pagerState,
-                    beyondViewportPageCount = 0,
-                    modifier = Modifier.fillMaxSize(),
-                ) { page ->
-                when (visibleTabs.getOrElse(page) { Tab.HOME }) {
-                    Tab.HOME -> DashboardScreen(
-                        station = station,
-                        fetchedAtMs = state.snapshot?.fetchedAtMs ?: 0L,
-                        fromCache = state.fromCache,
-                        demo = state.demo,
-                        history = state.history,
-                        socLowPercent = state.settings.socLowPercent,
-                        socHighPercent = state.settings.socHighPercent,
-                        tariff = state.tariff,
-                        tempoColors = state.tempoColors,
-                        onOpenWall = { showWall = true },
-                        liveActivating = state.liveActivating,
-                        liveActive = state.liveActive,
-                        liveRemainingSec = state.liveRemainingSec,
-                        onToggleLive = { vm.toggleLiveMode() },
-                        forecast = state.forecast,
-                        forecastSettings = state.forecastSettings,
-                        expert = state.settings.expertMode,
-                        standalone = state.standalone,
-                        hasSources = state.pvSources.isNotEmpty() ||
-                            state.meterSources.isNotEmpty() ||
-                            state.titanConfigs.isNotEmpty(),
-                        heroCustom = state.heroCustom,
-                        heroPhoto = heroPhoto,
-                        onExpertChange = { vm.setExpertMode(it) },
-                        dayCurveHidden = vm.statsSelection()
-                            .filter { it.startsWith("daycurve:") }
-                            .toSet(),
-                        onToggleDayCurve = {
-                            vm.toggleStatsSelection(it)
-                        },
-                        dayCurveSource =
-                            state.settings.dayCurveSource,
-                        dayCurveCloudAvailable =
-                            !state.demo && !state.standalone,
-                        dayCurveCloudEntry = state.pastCloudCurves[
-                            java.time.LocalDate.now().toString()
-                        ],
-                        dayCurveCloudLoading =
-                            state.pastCloudCurveLoading ==
-                                java.time.LocalDate.now()
-                                    .toString(),
-                        dayCurveExternalLabels = buildList {
-                            state.pvSources
-                                .filter { it.enabled }
-                                .forEach { add(it.label) }
-                            state.meterSources
-                                .filter { it.enabled }
-                                .forEach { add(it.label) }
-                            state.titanConfigs
-                                .filter { it.enabled }
-                                .forEach {
-                                    add(it.label + " (local)")
-                                }
-                        },
-                        refreshMinutes = state.refreshMinutes,
-                        cloudRateLimitNote = state.cloudRateLimitNote,
-                        smartMeter = state.smartMeter,
-                        titanData = state.titanData,
-                        onDayCurveSourceChange = {
-                            vm.setDayCurveSource(it)
-                        },
-                        onLoadDayCurveCloud = {
-                            vm.loadPastCloudCurve(
-                                station.stationId,
-                                java.time.LocalDate.now(),
-                            )
-                        },
-                        onRetryDayCurveCloud = {
-                            vm.loadPastCloudCurve(
-                                station.stationId,
-                                java.time.LocalDate.now(),
-                                force = true,
-                            )
-                        },
-                        onNavigate = { target ->
-                            navigateTo(when (target) {
-                                HeroTarget.PRODUCTION -> Tab.PRODUCTION
-                                HeroTarget.BILAN -> Tab.BILAN
-                                HeroTarget.BATTERIES -> Tab.BATTERIES
-                                HeroTarget.DEVICES -> Tab.DEVICES
-                                HeroTarget.EVSE -> Tab.EVSE
-                            })
-                        },
-                    )
-                    Tab.PRODUCTION -> ProductionScreen(
-                        station = station,
-                        forecast = state.forecast,
-                        forecastSettings = state.forecastSettings,
-                        history = state.history,
-                        demo = state.demo,
-                        standalone = state.standalone,
-                        pvConnectors = state.snapshot?.pvConnectors.orEmpty(),
-                        onOpenPanelSetup = {
-                            settingsInitialSection =
-                                fr.sos82.isycloudbuddy.domain
-                                    .SettingsSection.FORECAST
-                            showSettings = true
-                        },
-                        expert = state.settings.expertMode,
-                        pvSamples = state.pvSamples,
-                        pvSources = state.pvSources,
-                        isypowerFetchedAtMs = state.snapshot?.fetchedAtMs ?: 0L,
-                        refreshMinutes = state.refreshMinutes,
-                        nowMs = state.nowMs,
-                        pastCloudCurves = state.pastCloudCurves,
-                        pastCloudCurveLoading = state.pastCloudCurveLoading,
-                        pastCloudCurveLoadingSinceMs =
-                            state.pastCloudCurveLoadingSinceMs,
-                        onLoadPastCloudCurve = { id, date ->
-                            vm.loadPastCloudCurve(id, date)
-                        },
-                        onRetryPastCloudCurve = { id, date ->
-                            vm.loadPastCloudCurve(
-                                id, date, force = true,
-                            )
-                        },
-                    )
-                    Tab.BATTERIES -> BatteriesScreen(
-                        vm = vm,
-                        station = station,
-                        busy = state.sendingControl,
-                        refreshing = state.refreshing,
-                        demo = state.demo,
-                        standalone = state.standalone,
-                        expert = state.settings.expertMode,
-                        tariff = state.tariff,
-                        onControl = { label, realAction, demoTransform ->
-                            vm.performControl(label, realAction, demoTransform)
-                        },
-                    )
-                    Tab.BILAN -> BilanScreen(
-                        f1atbData = state.f1atbData,
-                        station = station,
-                        tariff = state.tariff,
-                        tempoColors = state.tempoColors,
-                        history = state.history,
-                        demo = state.demo,
-                        expert = state.settings.expertMode,
-                        standalone = state.standalone,
-                        pvSamples = state.pvSamples,
-                        pvSources = state.pvSources,
-                        pastShellyDays = state.pastShellyDays,
-                        pastShellyLoading = state.pastShellyLoading,
-                        onLoadPastShellyDay = { vm.loadPastShellyDay(it) },
-                        pastCloudPeriods = state.pastCloudPeriods,
-                        pastCloudLoading = state.pastCloudLoading,
-                        pastCloudLoadingSinceMs =
-                            state.pastCloudLoadingSinceMs,
-                        pastCloudCurveLoading =
-                            state.pastCloudCurveLoading,
-                        pastCloudCurveLoadingSinceMs =
-                            state.pastCloudCurveLoadingSinceMs,
-                        onLoadPastCloudPeriod = { id, period, anchor ->
-                            vm.loadPastCloudPeriod(id, period, anchor)
-                        },
-                        cloudKey = { id, period, anchor ->
-                            vm.pastCloudKey(id, period, anchor)
-                        },
-                        statsSelection = vm.statsSelection(),
-                        onToggleStatsSelection = {
-                            vm.toggleStatsSelection(it)
-                        },
-                        meterSources = state.meterSources,
-                        meterData = state.meterData,
-                        gridChoice = state.gridMeterChoice,
-                        pastDeviceStats = state.pastDeviceStats,
-                        pastDeviceStatsLoading =
-                            state.pastDeviceStatsLoading,
-                        onLoadDeviceStats = { id, date ->
-                            vm.loadPastDeviceStats(id, date)
-                        },
-                        pastMeterDays = state.pastMeterDays,
-                        onLoadMeterDays = { vm.loadPastMeterDays(it) },
-                        pastCloudCurves = state.pastCloudCurves,
-                        onLoadPastCloudCurve = { id, date ->
-                            vm.loadPastCloudCurve(id, date)
-                        },
-                        onRetryPastCloud = { id, period, anchor ->
-                            vm.loadPastCloudPeriod(
-                                id, period, anchor, force = true,
-                            )
-                            if (period ==
-                                fr.sos82.isycloudbuddy.domain
-                                    .Period.DAY
-                            ) {
-                                vm.loadPastCloudCurve(
-                                    id, anchor, force = true,
-                                )
-                            }
-                        },
-                    )
-                    Tab.EVSE -> EvseScreen(
-                        vm = vm,
-                        station = station,
-                        busy = state.sendingControl,
-                        demo = state.demo,
-                        tariff = state.tariff,
-                        tempoColors = state.tempoColors,
-                        history = state.history,
-                        expert = state.settings.expertMode,
-                        onControl = { label, realAction, demoTransform ->
-                            vm.performControl(label, realAction, demoTransform)
-                        },
-                    )
-                    Tab.ROUTER -> RouterScreen(
-                        vm = vm,
-                        expert = state.settings.expertMode,
-                    )
-                    Tab.DEVICES -> DevicesScreen(
-                        vm = vm,
-                        station = station,
-                        pvConnectors = state.snapshot?.pvConnectors.orEmpty(),
-                        busy = state.sendingControl,
-                        onControl = { label, realAction, demoTransform ->
-                            vm.performControl(label, realAction, demoTransform)
-                        },
-                        onRename = { key, alias -> vm.rename(key, alias) },
-                        onOpenEvse = { navigateTo(Tab.EVSE) },
-                        onOpenRouter = { navigateTo(Tab.ROUTER) },
-                        onOpenGuide = onOpenGuide,
-                    )
-                }
-                }
-            }
         }
     }
 }
+
 
 @Composable
 private fun MessageBanner(message: String, color: androidx.compose.ui.graphics.Color, onClose: () -> Unit) {
@@ -1192,10 +1255,14 @@ private fun SettingsScreen(
     var settingsQuery by remember { mutableStateOf("") }
     BackHandler(enabled = section != null) { section = null }
 
+    val barInsets = LocalBarInsets.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(
+                start = 16.dp, end = 16.dp,
+                top = 12.dp + barInsets.top,
+            ),
     ) {
         // En-tête fixe : index ou sous-page, retour et
         // fermeture toujours accessibles (v0.3.70-dev).
@@ -1252,7 +1319,8 @@ private fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 12.dp + barInsets.bottom),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 visibleSections.forEach { entry ->
@@ -1396,7 +1464,8 @@ private fun SettingsScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 12.dp + barInsets.bottom),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
         if (section == fr.sos82.isycloudbuddy.domain.SettingsSection.ACCOUNT_SOURCES) {
@@ -1533,12 +1602,11 @@ private fun SettingsScreen(
                 compact = true,
                 onClick = {
                     vm.saveUserSettings(
-                        fr.sos82.isycloudbuddy.data.SecureStore.UserSettings(
+                        state.settings.copy(
                             purchasePriceEurKwh = purchasePrice.replace(',', '.').toDoubleOrNull(),
                             feedInPriceEurKwh = feedInPrice.replace(',', '.').toDoubleOrNull(),
                             socLowPercent = socLow.toIntOrNull()?.coerceIn(0, 100) ?: 15,
                             socHighPercent = socHigh.toIntOrNull()?.coerceIn(0, 100) ?: 95,
-                            expertMode = state.settings.expertMode,
                         )
                     )
                     settingsSaved = true
@@ -1565,6 +1633,35 @@ private fun SettingsScreen(
             DisplayModeToggle(
                 expert = state.settings.expertMode,
                 onChange = { vm.setExpertMode(it) },
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Bandeaux translucides",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = IsyColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Switch(
+                    checked = state.settings.translucentBars,
+                    onCheckedChange = { vm.setTranslucentBars(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = IsyColors.Background,
+                        checkedTrackColor = IsyColors.Accent,
+                    ),
+                )
+            }
+            Text(
+                "Éteint par défaut : bandeaux du haut et du bas " +
+                    "opaques. Activé : ils deviennent translucides, " +
+                    "le contenu défile dessous et se devine à " +
+                    "travers. Aperçu immédiat, haut et bas ensemble.",
+                style = MaterialTheme.typography.bodySmall,
+                color = IsyColors.TextSecondary,
             )
         }
         }
@@ -1832,6 +1929,21 @@ private fun GuideScreen(
                 "de recharge incluse — la démo est assumée comme " +
                 "fictive, rien n'y est réel. Le bouton « ? » en haut " +
                 "de chaque module ouvre ce guide.",
+        )
+        GuideCard(
+            "Bandeaux translucides",
+            "C'est une option, éteinte par défaut : Réglages, " +
+                "Affichage et mode mural, « Bandeaux " +
+                "translucides ». Activée, les bandeaux du haut " +
+                "et du bas deviennent translucides : le contenu " +
+                "défile dessous et se devine à travers, pour un " +
+                "écran qui respire davantage. Au repos, rien " +
+                "n'est masqué : le premier élément reste sous le " +
+                "bandeau du haut et le dernier au-dessus de " +
+                "celui du bas. Les libellés et les icônes " +
+                "gardent leur contraste, même au-dessus de la " +
+                "photo de votre maison. Éteinte, les bandeaux " +
+                "restent opaques, comme avant.",
         )
         GuideCard(
             "Lire la scène de flux",

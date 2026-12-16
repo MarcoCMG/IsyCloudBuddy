@@ -1592,6 +1592,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         saveUserSettings(_state.value.settings.copy(expertMode = expert))
     }
 
+    /** Bandeaux translucides (v0.3.72) : option persistée,
+     *  éteinte par défaut, aperçu immédiat. */
+    fun setTranslucentBars(enabled: Boolean) {
+        saveUserSettings(
+            _state.value.settings.copy(translucentBars = enabled),
+        )
+    }
+
     /** Source du graphique Puissances du jour, persistée (v0.3.25). */
     fun setDayCurveSource(
         source: fr.sos82.isycloudbuddy.domain.DayCurveSource,

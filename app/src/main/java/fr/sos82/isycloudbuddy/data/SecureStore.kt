@@ -65,6 +65,8 @@ class SecureStore(private val context: Context) {
     private val feedInPriceKey = doublePreferencesKey("feed_in_price_eur_kwh")
     private val socLowKey = intPreferencesKey("alert_soc_low_percent")
     private val expertModeKey = booleanPreferencesKey("display_expert_mode")
+    private val translucentBarsKey =
+        booleanPreferencesKey("display_translucent_bars")
     private val statsSelectionKey = stringPreferencesKey("stats_selection")
     private val dayCurveSourceKey = stringPreferencesKey("day_curve_source")
     private val socHighKey = intPreferencesKey("alert_soc_high_percent")
@@ -385,6 +387,9 @@ class SecureStore(private val context: Context) {
         val socHighPercent: Int = 95,
         /** Mode d'affichage : false = Simple (défaut), true = Expert. */
         val expertMode: Boolean = false,
+        /** Bandeaux haut/bas translucides (v0.3.72) : option,
+         *  éteinte par défaut, rien n'est imposé. */
+        val translucentBars: Boolean = false,
         /** Boutons stats par appareil/compteur (v0.3.12) ;
          *  null = jamais réglé, défauts du domaine. */
         val statsSelection: Set<String>? = null,
@@ -402,6 +407,7 @@ class SecureStore(private val context: Context) {
             socLowPercent = prefs[socLowKey] ?: 15,
             socHighPercent = prefs[socHighKey] ?: 95,
             expertMode = prefs[expertModeKey] ?: false,
+            translucentBars = prefs[translucentBarsKey] ?: false,
             statsSelection = fr.sos82.isycloudbuddy.domain
                 .decodeStatsSelection(prefs[statsSelectionKey]),
             dayCurveSource = fr.sos82.isycloudbuddy.domain
@@ -424,6 +430,7 @@ class SecureStore(private val context: Context) {
             prefs[socLowKey] = settings.socLowPercent
             prefs[socHighKey] = settings.socHighPercent
             prefs[expertModeKey] = settings.expertMode
+            prefs[translucentBarsKey] = settings.translucentBars
             if (settings.statsSelection != null) {
                 prefs[statsSelectionKey] = fr.sos82.isycloudbuddy
                     .domain.encodeStatsSelection(

@@ -82,10 +82,14 @@ fun BatteriesScreen(
     val batteries = station.devices.filter { it.isBattery }
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
+    val barInsets = LocalBarInsets.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(
+                start = 16.dp, end = 16.dp,
+                top = 10.dp + barInsets.top,
+            ),
     ) {
         SegmentedTabs(
             labels = listOf("Vue", "Commandes", "Planification"),
@@ -97,7 +101,8 @@ fun BatteriesScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 10.dp + barInsets.bottom),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (tab == 0) {
