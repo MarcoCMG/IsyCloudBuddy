@@ -1,5 +1,9 @@
 # IsyCloudBuddy
 
+![Android Studio](https://img.shields.io/badge/Android%20Studio-Kotlin%20%2B%20Compose-3DDC84)
+
+Application Android native Kotlin + Jetpack Compose, développée sous Android Studio.
+
 > **Application communautaire non officielle** : ce n'est pas
 > l'application Materfrance, et le projet n'est affilié à aucun des
 > fabricants cités. Les noms de marques appartiennent à leurs
