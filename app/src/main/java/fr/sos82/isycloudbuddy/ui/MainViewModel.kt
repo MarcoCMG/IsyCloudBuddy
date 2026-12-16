@@ -165,6 +165,8 @@ data class UiState(
     val busy: Boolean = false,
     val errorMessage: String? = null,
     val errorCode: String? = null,
+    /** Note Expert discrète pendant une pause cloud 429/503. */
+    val cloudRateLimitNote: String? = null,
     val infoMessage: String? = null,
     val fromCache: Boolean = false,
     val demo: Boolean = false,
@@ -274,6 +276,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Connecteur actif (Isypower ou démo) : l'UI ne voit que le modèle normalisé. */
     private var provider: EnergyProvider? = null
     private var autoRefreshJob: Job? = null
+    /** Dernier rafraîchissement cloud réussi (sobriété v0.3.63). */
+    @Volatile private var lastCloudRefreshAtMs: Long = 0L
 
     // --- Relecture locale quasi-live (v0.3.3) ---
     // Avant : les sources locales n'étaient relues que dans le
@@ -698,6 +702,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         autoRefreshJob?.cancel()
         provider = null
         baseSnapshot = null
+        // Sobriété cloud (v0.3.63) : jeton partagé et cache lent
+        // du compte retiré oubliés immédiatement.
+        fr.sos82.isycloudbuddy.provider.isypower.IzyClient
+            .forgetSharedSession()
+        fr.sos82.isycloudbuddy.provider.isypower.IzyRepository
+            .clearSlowCache()
         viewModelScope.launch {
             store.clearCredentialsOnly()
             _state.update {
@@ -761,6 +771,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(refreshing = true, busy = initial) }
             try {
                 val snapshot = currentProvider.fetchSnapshot()
+                lastCloudRefreshAtMs = System.currentTimeMillis()
                 store.saveSnapshotCache(snapshot)
                 fetchPvExtras()
                 _state.update {
@@ -776,6 +787,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         fromCache = false,
                         errorMessage = null,
                         errorCode = null,
+                        cloudRateLimitNote = null,
                     )
                 }
                 _state.value.snapshot?.let {
@@ -793,6 +805,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         fromCache = it.snapshot != null,
                         errorMessage = userMessage(e),
                         errorCode = (e as? IzyException)?.diagnosticCode,
+                        cloudRateLimitNote =
+                            (e as? IzyException)
+                                ?.takeIf { ex -> ex.rateLimited }
+                                ?.message,
                     )
                 }
             }
@@ -2857,6 +2873,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (value) {
             _state.update { it.copy(nowMs = System.currentTimeMillis()) }
             startLocalLoops()
+            // Sobriété cloud (v0.3.63) : l'auto-refresh est en
+            // pause en arrière-plan (WorkManager couvre le fond) ;
+            // au retour, une relecture si la dernière est plus
+            // vieille que la cadence réglée, sinon rien.
+            val staleMs = _state.value.refreshMinutes
+                .coerceAtLeast(3) * 60_000L
+            if (_state.value.phase == AppPhase.READY &&
+                !_state.value.demo && !_state.value.standalone &&
+                provider != null &&
+                System.currentTimeMillis() - lastCloudRefreshAtMs >= staleMs
+            ) {
+                refresh()
+            }
         } else {
             stopLocalLoops()
         }
@@ -3884,7 +3913,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         autoRefreshJob = viewModelScope.launch {
             while (true) {
                 delay(_state.value.refreshMinutes.coerceAtLeast(3) * 60_000L)
-                if (_state.value.phase == AppPhase.READY && !_state.value.demo) {
+                // Pause en arrière-plan (v0.3.63) : le cycle
+                // WorkManager (~15 min) couvre le fond, la boucle
+                // du premier plan ne double plus ses requêtes.
+                // Au retour au premier plan, setForeground relit
+                // si la dernière lecture est périmée.
+                if (foreground &&
+                    _state.value.phase == AppPhase.READY &&
+                    !_state.value.demo
+                ) {
                     refresh()
                 }
             }

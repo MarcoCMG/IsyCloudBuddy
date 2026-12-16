@@ -767,6 +767,7 @@ private fun MainScaffold(
                                 }
                         },
                         refreshMinutes = state.refreshMinutes,
+                        cloudRateLimitNote = state.cloudRateLimitNote,
                         smartMeter = state.smartMeter,
                         titanData = state.titanData,
                         onDayCurveSourceChange = {
@@ -1250,7 +1251,12 @@ private fun SettingsScreen(
                 } else {
                     "Le cloud Isypower actualise ses données environ " +
                         "toutes les 3 minutes. Intervalle minimum : " +
-                        "3 minutes."
+                        "3 minutes. Les informations qui changent " +
+                        "lentement (rapports du mois et de l'année, " +
+                        "Wi-Fi, mises à jour) sont relues au plus une " +
+                        "fois par heure, et si le serveur demande de " +
+                        "ralentir, l'application fait une pause puis " +
+                        "reprend seule."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = IsyColors.TextSecondary,

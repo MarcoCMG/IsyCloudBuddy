@@ -1,6 +1,7 @@
 package fr.sos82.isycloudbuddy.notify
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -84,9 +85,18 @@ class RefreshWorker(
                 workManager.cancelUniqueWork(UNIQUE_NAME)
                 return
             }
+            // Fenêtre flexible (jitter, v0.3.63) : le système
+            // choisit l'instant de départ dans les 5 dernières
+            // minutes de chaque période, les installations ne
+            // partent plus toutes à la même seconde.
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(
                 15, TimeUnit.MINUTES,
+                fr.sos82.isycloudbuddy.domain.CloudSobriety
+                    .WORK_FLEX_MINUTES, TimeUnit.MINUTES,
             )
+                .setBackoffCriteria(
+                    BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES,
+                )
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)

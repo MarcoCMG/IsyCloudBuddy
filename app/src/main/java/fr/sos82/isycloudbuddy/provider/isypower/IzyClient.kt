@@ -27,7 +27,11 @@ class IzyException(
     val httpCode: Int?,
     val apiCode: Int?,
     message: String,
+    /** Pause demandée par le serveur (HTTP 429/503), en ms. */
+    val retryAfterMs: Long? = null,
 ) : Exception(message) {
+    /** Le serveur demande de ralentir : ne pas réessayer avant la pause. */
+    val rateLimited: Boolean get() = httpCode == 429 || httpCode == 503
     val diagnosticCode: String
         get() = listOfNotNull(
             httpCode?.let { "HTTP $it" },
@@ -60,12 +64,77 @@ class IzyClient(
     @Volatile private var token: String? = null
     @Volatile private var expiryEpochSec: Double = 0.0
 
+    init {
+        // Jeton partagé entre instances du même processus
+        // (v0.3.63-dev) : l'arrière-plan créait un nouveau client
+        // à chaque cycle, donc un login à chaque cycle (jusqu'à
+        // 20/heure en surveillance renforcée). Le jeton valide du
+        // même compte est repris tel quel ; il ne vit qu'en
+        // mémoire, jamais journalisé ni persisté en clair.
+        synchronized(sharedLock) {
+            if (sharedUsername == username && sharedToken != null) {
+                token = sharedToken
+                expiryEpochSec = sharedExpiryEpochSec
+            }
+        }
+    }
+
+    private fun publishSharedToken() {
+        synchronized(sharedLock) {
+            sharedUsername = username
+            sharedToken = token
+            sharedExpiryEpochSec = expiryEpochSec
+        }
+    }
+
+    private fun clearToken() {
+        token = null
+        expiryEpochSec = 0.0
+        synchronized(sharedLock) {
+            if (sharedUsername == username) {
+                sharedToken = null
+                sharedExpiryEpochSec = 0.0
+            }
+        }
+    }
+
+    /**
+     * Pause 429/503 en cours : aucune requête cloud ne part avant
+     * l'échéance, quel que soit l'appelant (premier plan,
+     * arrière-plan, commande). Lève l'erreur rateLimited avec
+     * l'échéance, sans toucher au réseau.
+     */
+    private fun checkCooldown() {
+        val until = cooldownUntilMs
+        val now = System.currentTimeMillis()
+        if (now < until) {
+            throw IzyException(
+                lastRefusalCode, null,
+                fr.sos82.isycloudbuddy.domain.CloudSobriety
+                    .rateLimitNote(until),
+                retryAfterMs = until - now,
+            )
+        }
+    }
+
+    private fun noteRefusal(httpCode: Int, retryAfterHeader: String?) {
+        val now = System.currentTimeMillis()
+        val retryAfterMs = fr.sos82.isycloudbuddy.domain
+            .CloudSobriety.parseRetryAfterMs(retryAfterHeader, now)
+        val pause = fr.sos82.isycloudbuddy.domain
+            .CloudSobriety.cooldownMs(retryAfterMs, consecutiveRefusals)
+        consecutiveRefusals += 1
+        lastRefusalCode = httpCode
+        cooldownUntilMs = now + pause
+    }
+
     private fun tokenValid(): Boolean =
         token != null && System.currentTimeMillis() / 1000.0 < expiryEpochSec - 10
 
     suspend fun login() {
         loginMutex.withLock {
             if (tokenValid()) return
+            checkCooldown()
             var lastError: Exception? = null
             repeat(2) { attempt ->
                 try {
@@ -73,7 +142,7 @@ class IzyClient(
                         put("username", username)
                         put("password", password)
                     }
-                    val (code, text) = execute(
+                    val (code, text, retryAfter) = execute(
                         Request.Builder()
                             .url("$BASE_URL/api/login")
                             .header("Accept-Language", "fr")
@@ -81,6 +150,18 @@ class IzyClient(
                             .post(body.toString().toRequestBody(JSON_MEDIA))
                             .build()
                     )
+                    if (code == 429 || code == 503) {
+                        noteRefusal(code, retryAfter)
+                        throw IzyException(
+                            code, null,
+                            fr.sos82.isycloudbuddy.domain
+                                .CloudSobriety
+                                .rateLimitNote(cooldownUntilMs),
+                            retryAfterMs =
+                                cooldownUntilMs -
+                                    System.currentTimeMillis(),
+                        )
+                    }
                     val data = parseJson(text)
                     val apiCode = (data as? JsonObject)?.get("code")
                         ?.let { (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull() }
@@ -96,10 +177,15 @@ class IzyClient(
                     token = newToken
                     expiryEpochSec = decodeJwtExp(newToken)
                         ?: (System.currentTimeMillis() / 1000.0 + 600)
+                    publishSharedToken()
+                    consecutiveRefusals = 0
                     return
                 } catch (e: IzyException) {
-                    // Identifiants refusés : inutile de réessayer.
-                    if (e.httpCode in listOf(400, 401, 403)) throw e
+                    // Identifiants refusés ou pause serveur :
+                    // inutile de réessayer.
+                    if (e.rateLimited ||
+                        e.httpCode in listOf(400, 401, 403)
+                    ) throw e
                     lastError = e
                 } catch (e: IOException) {
                     lastError = e
@@ -121,10 +207,17 @@ class IzyClient(
         null
     }
 
-    private suspend fun execute(request: Request): Pair<Int, String> =
+    /** Code HTTP, corps, en-tête Retry-After éventuel (429/503). */
+    private suspend fun execute(
+        request: Request,
+    ): Triple<Int, String, String?> =
         withContext(Dispatchers.IO) {
             http.newCall(request).execute().use { response ->
-                response.code to (response.body?.string() ?: "")
+                Triple(
+                    response.code,
+                    response.body?.string() ?: "",
+                    response.header("Retry-After"),
+                )
             }
         }
 
@@ -148,6 +241,7 @@ class IzyClient(
         /** POST sans corps, comme l'amont pour les endpoints fastData. */
         emptyPostBody: Boolean = false,
     ): JsonElement? {
+        checkCooldown()
         var lastError: Exception? = null
         repeat(attempts) { attempt ->
             try {
@@ -167,11 +261,24 @@ class IzyClient(
                     )
                     else -> builder.get()
                 }
-                val (code, text) = execute(builder.build())
+                val (code, text, retryAfter) = execute(builder.build())
                 when {
+                    code == 429 || code == 503 -> {
+                        // Le serveur demande de ralentir : pause
+                        // immédiate, aucun réessai dans ce cycle.
+                        noteRefusal(code, retryAfter)
+                        throw IzyException(
+                            code, null,
+                            fr.sos82.isycloudbuddy.domain
+                                .CloudSobriety
+                                .rateLimitNote(cooldownUntilMs),
+                            retryAfterMs =
+                                cooldownUntilMs -
+                                    System.currentTimeMillis(),
+                        )
+                    }
                     code == 401 -> {
-                        token = null
-                        expiryEpochSec = 0.0
+                        clearToken()
                         login()
                         throw IzyException(401, null, "Session expirée, reconnexion effectuée.")
                     }
@@ -195,11 +302,13 @@ class IzyClient(
                                 throw IzyException(code, apiCode, msg ?: "Commande refusée par le cloud.")
                             }
                         }
+                        consecutiveRefusals = 0
                         return data
                     }
                 }
             } catch (e: IzyException) {
                 lastError = e
+                if (e.rateLimited) throw e
                 if (e.httpCode != null && e.httpCode !in listOf(401) && e.httpCode < 500) throw e
             } catch (e: IOException) {
                 lastError = IzyException(null, null, "Réseau injoignable : ${e.message ?: "erreur d'E/S"}")
@@ -373,6 +482,7 @@ class IzyClient(
                 ?.take(300),
         )
         return try {
+            checkCooldown()
             if (!tokenValid()) login()
             val request = Request.Builder()
                 .url(
@@ -388,7 +498,7 @@ class IzyClient(
                     body.toString().toRequestBody(JSON_MEDIA),
                 )
                 .build()
-            val (code, text) = execute(request)
+            val (code, text, _) = execute(request)
             val data = parseJson(text) as? JsonObject
             val apiCode = data?.get("code")
                 ?.let {
@@ -397,10 +507,7 @@ class IzyClient(
                 }
             val msg = data?.get("msg")
                 ?.let { (it as? JsonPrimitive)?.contentOrNull }
-            if (code == 401) {
-                token = null
-                expiryEpochSec = 0.0
-            }
+            if (code == 401) clearToken()
             attempt(code, apiCode, msg)
         } catch (e: IOException) {
             attempt(
@@ -456,6 +563,7 @@ class IzyClient(
             list,
         )
         return try {
+            checkCooldown()
             if (!tokenValid()) login()
             val path = template
                 .replace("{sn}", enc(serial))
@@ -487,7 +595,7 @@ class IzyClient(
                 }
                 else -> builder.get()
             }
-            val (code, text) = execute(builder.build())
+            val (code, text, _) = execute(builder.build())
             val data = parseJson(text)
             val obj = data as? JsonObject
             val apiCode = obj?.get("code")
@@ -500,10 +608,7 @@ class IzyClient(
                 ?: obj?.get("message")?.let {
                     (it as? JsonPrimitive)?.contentOrNull
                 }
-            if (code == 401) {
-                token = null
-                expiryEpochSec = 0.0
-            }
+            if (code == 401) clearToken()
             result(
                 code, apiCode, msg,
                 list = fr.sos82.isycloudbuddy.domain
@@ -632,6 +737,7 @@ class IzyClient(
                 shape = shape,
             )
         return try {
+            checkCooldown()
             if (!tokenValid()) login()
             val request = Request.Builder()
                 .url(
@@ -645,7 +751,7 @@ class IzyClient(
                 .header("app-platform", "izy")
                 .get()
                 .build()
-            val (code, text) = execute(request)
+            val (code, text, _) = execute(request)
             val data = parseJson(text)
             val obj = data as? JsonObject
             val apiCode = obj?.get("code")
@@ -659,10 +765,7 @@ class IzyClient(
                     ?.let {
                         (it as? JsonPrimitive)?.contentOrNull
                     }
-            if (code == 401) {
-                token = null
-                expiryEpochSec = 0.0
-            }
+            if (code == 401) clearToken()
             attempt(
                 code,
                 apiCode,
@@ -796,5 +899,30 @@ class IzyClient(
         const val BASE_URL = "https://application.izypowercloud.fr/photo_voltaic"
         private const val TOKEN_HEADER = "x-tts-access-token"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        // État partagé du processus (v0.3.63-dev) : jeton du
+        // compte courant et pause 429/503. Mémoire seule.
+        private val sharedLock = Any()
+        @Volatile private var sharedUsername: String? = null
+        @Volatile private var sharedToken: String? = null
+        @Volatile private var sharedExpiryEpochSec: Double = 0.0
+        @Volatile private var cooldownUntilMs: Long = 0L
+        @Volatile private var lastRefusalCode: Int = 429
+        @Volatile private var consecutiveRefusals: Int = 0
+
+        /** Déconnexion : le jeton partagé est oublié aussitôt. */
+        fun forgetSharedSession() {
+            synchronized(sharedLock) {
+                sharedUsername = null
+                sharedToken = null
+                sharedExpiryEpochSec = 0.0
+            }
+        }
+
+        /** Échéance de la pause serveur en cours, 0 si aucune. */
+        fun rateLimitUntilMs(): Long =
+            cooldownUntilMs.takeIf {
+                it > System.currentTimeMillis()
+            } ?: 0L
     }
 }

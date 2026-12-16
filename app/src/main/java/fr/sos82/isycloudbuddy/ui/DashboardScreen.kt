@@ -88,6 +88,8 @@ fun DashboardScreen(
         fr.sos82.isycloudbuddy.domain.IsySmartMeterSettings(),
     titanData: List<fr.sos82.isycloudbuddy.domain
         .TitanLocalData> = emptyList(),
+    /** Note Expert discrète pendant une pause cloud 429/503. */
+    cloudRateLimitNote: String? = null,
 ) {
     val live = station.live
     val day = station.energy(Period.DAY)
@@ -133,6 +135,17 @@ fun DashboardScreen(
             DisplayModeToggle(
                 expert = expert,
                 onChange = onExpertChange,
+            )
+        }
+
+        // Pause cloud demandée par le serveur (429/503) : note
+        // discrète en Expert seulement, les valeurs affichées
+        // restent les dernières connues (v0.3.63).
+        if (expert && cloudRateLimitNote != null) {
+            Text(
+                cloudRateLimitNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = IsyColors.TextSecondary,
             )
         }
 

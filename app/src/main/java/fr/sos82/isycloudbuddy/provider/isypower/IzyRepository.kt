@@ -32,6 +32,26 @@ import kotlinx.serialization.json.JsonObject
  */
 class IzyRepository(private val client: IzyClient) {
 
+    /**
+     * Lecture lente mise en cache (v0.3.63-dev) : si une réponse
+     * réussie récente existe pour cette clé, elle est resservie
+     * sans requête ; sinon l'appel part et son succès est gardé.
+     * Un échec (null) n'est jamais mis en cache.
+     */
+    private suspend fun slow(
+        key: String,
+        ttlMs: Long,
+        call: suspend () -> JsonElement?,
+    ): JsonElement? {
+        val now = System.currentTimeMillis()
+        slowCache.get(key, ttlMs, now)?.let { return it }
+        val fresh = safe(call)
+        if (fresh != null) {
+            slowCache.put(key, fresh, System.currentTimeMillis())
+        }
+        return fresh
+    }
+
     suspend fun fetchSnapshot(): Snapshot {
         val stationRecords = IzyParser.parseStations(client.stations())
         val today = LocalDate.now()
@@ -57,15 +77,46 @@ class IzyRepository(private val client: IzyClient) {
         val infoDeferred = async { safe { client.stationInfo(stationId) } }
         val reportsDeferred = Period.entries.associateWith { period ->
             async {
-                safe {
-                    client.report(stationId, period.apiTimeType, searchTime(period, today))
+                val search = searchTime(period, today)
+                if (fr.sos82.isycloudbuddy.domain.CloudSobriety
+                        .isSlowReport(period)
+                ) {
+                    // Mois / année / total : cache 1 h, mêmes
+                    // chiffres, relus à l'heure et non au cycle.
+                    slow(
+                        "report:$stationId:${period.apiTimeType}:$search",
+                        fr.sos82.isycloudbuddy.domain.CloudSobriety
+                            .SLOW_REPORT_TTL_MS,
+                    ) {
+                        client.report(
+                            stationId, period.apiTimeType, search,
+                        )
+                    }
+                } else {
+                    safe {
+                        client.report(
+                            stationId, period.apiTimeType, search,
+                        )
+                    }
                 }
             }
         }
         val componentDeferred = async { safe { client.component(stationId, date) } }
         val layoutDeferred = async { safe { client.layoutPower(stationId, date) } }
-        val devicePageDeferred = async { safe { client.devicePage(stationId) } }
-        val upgradeDeferred = async { safe { client.deviceUpgrade(stationId) } }
+        val devicePageDeferred = async {
+            slow(
+                "devicePage:$stationId",
+                fr.sos82.isycloudbuddy.domain.CloudSobriety
+                    .DEVICE_PAGE_TTL_MS,
+            ) { client.devicePage(stationId) }
+        }
+        val upgradeDeferred = async {
+            slow(
+                "upgrade:$stationId",
+                fr.sos82.isycloudbuddy.domain.CloudSobriety
+                    .SLOW_DEVICE_TTL_MS,
+            ) { client.deviceUpgrade(stationId) }
+        }
 
         val info = infoDeferred.await()
         val typeNames = IzyParser.parseDeviceTypeNames(info)
@@ -120,7 +171,15 @@ class IzyRepository(private val client: IzyClient) {
         val base = IzyParser.baseDevice(record, typeNames) ?: return@coroutineScope null
         val serial = base.serial
 
-        val wifiDeferred = async { serial?.let { safe { client.deviceWifi(it) } } }
+        val wifiDeferred = async {
+            serial?.let {
+                slow(
+                    "wifi:$it",
+                    fr.sos82.isycloudbuddy.domain.CloudSobriety
+                        .SLOW_DEVICE_TTL_MS,
+                ) { client.deviceWifi(it) }
+            }
+        }
         val batteryLinksDeferred = async {
             if (base.isBattery && serial != null) safe { client.batteryLinks(serial) } else null
         }
@@ -359,6 +418,19 @@ class IzyRepository(private val client: IzyClient) {
         Period.DAY, Period.TOTAL -> today.format(DateTimeFormatter.ISO_LOCAL_DATE)
         Period.MONTH -> today.format(DateTimeFormatter.ofPattern("yyyy-MM"))
         Period.YEAR -> today.format(DateTimeFormatter.ofPattern("yyyy"))
+    }
+
+    companion object {
+        /**
+         * Cache des endpoints lents, partagé entre instances du
+         * même processus (premier plan, arrière-plan, widget) :
+         * un nouveau dépôt ne repart pas de zéro.
+         */
+        private val slowCache =
+            fr.sos82.isycloudbuddy.domain.TtlCache<JsonElement>()
+
+        /** Déconnexion : réponses lentes du compte oubliées. */
+        fun clearSlowCache() = slowCache.clear()
     }
 
     /** Appel secondaire : un échec donne null, comme les try/except amont. */
