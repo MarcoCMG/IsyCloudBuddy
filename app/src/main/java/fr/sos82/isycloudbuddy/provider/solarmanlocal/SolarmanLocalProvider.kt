@@ -54,8 +54,9 @@ data class SolarmanProbeResult(
  * Numéro de série du logger : découvert en UDP 48899 (unicast vers
  * l'adresse saisie, aucun broadcast), sinon 0 puis adoption du
  * numéro porté par la réponse ; saisie manuelle avancée possible
- * (secret chiffré par source). Lecture seule, aucune écriture de
- * registre, aucune reconfiguration du logger.
+ * (secret chiffré par source). Lecture par défaut ; seule
+ * écriture : le limiteur Deye (registre 40), en mode Expert
+ * après confirmation, aucune reconfiguration du logger.
  */
 class SolarmanLocalProvider(
     private val sourceId: String,
@@ -116,9 +117,27 @@ class SolarmanLocalProvider(
                         plan.realtimeQuantity,
                     )
                 }
+                // Limiteur Deye (registre 40) : lecture optionnelle,
+                // un refus ne fait pas échouer la source, la limite
+                // est simplement absente de l'affichage.
+                val limitRaw = if (
+                    useProfile ==
+                    SolarmanLocalProtocol.PROFILE_DEYE_MICRO
+                ) {
+                    runCatching {
+                        session.read(
+                            0x03,
+                            SolarmanLocalProtocol
+                                .DEYE_ACTIVE_POWER_LIMIT_REGISTER,
+                            1,
+                        ).firstOrNull()
+                    }.getOrNull()
+                } else {
+                    null
+                }
                 val inverter = try {
                     SolarmanLocalProtocol.decode(
-                        useProfile, info, realtime, label,
+                        useProfile, info, realtime, label, limitRaw,
                     )
                 } catch (e: IllegalArgumentException) {
                     throw ProviderException.Service(
@@ -152,6 +171,66 @@ class SolarmanLocalProvider(
                     "Vérifiez que le téléphone est sur le même Wi-Fi " +
                     "et que le logger est en mode TCP serveur " +
                     "(port 8899, réglage par défaut).",
+                e,
+            )
+        }
+    }
+
+    /**
+     * Écrit le limiteur de puissance Deye (registre 40, FC16,
+     * comme l'entité number de ha-solarman), borné 0..100 %,
+     * un seul envoi, puis relecture du registre dans la même
+     * session. Rend le pourcentage relu. Profil deye_micro et
+     * adresse locale uniquement ; l'appelant exige le mode
+     * Expert et une confirmation explicite.
+     */
+    suspend fun writeActivePowerLimit(
+        percent: Int,
+    ): Double = withContext(Dispatchers.IO) {
+        require(profile == SolarmanLocalProtocol.PROFILE_DEYE_MICRO) {
+            "Limiteur disponible uniquement pour le profil Deye micro."
+        }
+        val cleanHost = host.trim().trim('[', ']')
+        if (!LocalHttpClient.isLocalHost(cleanHost)) {
+            throw ProviderException.Service(
+                "Adresse refusée : le limiteur ne s'écrit que " +
+                    "sur le réseau local.",
+            )
+        }
+        var serial = loggerSerial
+        if (serial == 0L) {
+            serial = discoverLoggerSerial(cleanHost) ?: 0L
+        }
+        try {
+            Socket().use { socket ->
+                socket.connect(
+                    InetSocketAddress(InetAddress.getByName(cleanHost), port),
+                    CONNECT_TIMEOUT_MS,
+                )
+                socket.soTimeout = READ_TIMEOUT_MS
+                val session = Session(socket, serial, profile)
+                session.writeRegister(
+                    SolarmanLocalProtocol.DEYE_ACTIVE_POWER_LIMIT_REGISTER,
+                    SolarmanLocalProtocol.deyeLimitRaw(percent),
+                )
+                val readBack = session.read(
+                    0x03,
+                    SolarmanLocalProtocol.DEYE_ACTIVE_POWER_LIMIT_REGISTER,
+                    1,
+                ).firstOrNull()
+                SolarmanLocalProtocol.deyeLimitPercent(readBack)
+                    ?: throw ProviderException.Service(
+                        "Limite envoyée mais relecture illisible : " +
+                            "vérifiez la valeur affichée après " +
+                            "rafraîchissement.",
+                    )
+            }
+        } catch (e: ProviderException) {
+            throw e
+        } catch (e: IOException) {
+            throw ProviderException.Unreachable(
+                "Logger Solarman injoignable : limite non envoyée. " +
+                    "Vérifiez le Wi-Fi local et réessayez en journée.",
                 e,
             )
         }
@@ -303,6 +382,67 @@ class SolarmanLocalProvider(
                     (lastError?.let { " ($it)" } ?: "") +
                     ". Vérifiez le profil et réessayez ; la nuit, " +
                     "le micro-onduleur peut être éteint.",
+            )
+        }
+
+        /**
+         * Écrit un registre (FC16), un seul envoi, attend
+         * l'acquittement adresse/quantité. Un refus Modbus lève
+         * [ModbusRefusal] ; aucune réémission automatique.
+         */
+        fun writeRegister(address: Int, value: Int) {
+            sequence = (sequence + 1) and 0xFF
+            output.write(
+                SolarmanLocalProtocol.buildWriteRequest(
+                    sequence, serial, address, value,
+                ),
+            )
+            output.flush()
+            val deadline = System.currentTimeMillis() + READ_TIMEOUT_MS
+            while (System.currentTimeMillis() < deadline) {
+                val frame = nextFrame(deadline) ?: break
+                when (val parsed = SolarmanLocalProtocol.parseFrame(
+                    frame, sequence,
+                )) {
+                    is SolarmanLocalProtocol.ParsedFrame.Response -> {
+                        if (parsed.registers.size >= 2 &&
+                            parsed.registers[0] == address &&
+                            parsed.registers[1] == 1
+                        ) {
+                            return
+                        }
+                        throw ProviderException.Service(
+                            "Acquittement d'écriture inattendu : " +
+                                "vérifiez la limite relue après " +
+                                "rafraîchissement.",
+                        )
+                    }
+                    is SolarmanLocalProtocol.ParsedFrame.Unsolicited -> {
+                        runCatching {
+                            output.write(
+                                SolarmanLocalProtocol.buildAck(
+                                    parsed.controlCode,
+                                    parsed.sequence,
+                                    System.currentTimeMillis() / 1000,
+                                ),
+                            )
+                            output.flush()
+                        }
+                    }
+                    is SolarmanLocalProtocol.ParsedFrame.ModbusError ->
+                        throw ModbusRefusal(
+                            code = parsed.code,
+                            function = 0x10,
+                            register = address,
+                            profile = sessionProfile,
+                        )
+                    is SolarmanLocalProtocol.ParsedFrame.Invalid -> Unit
+                }
+            }
+            throw ProviderException.Unreachable(
+                "Aucun acquittement du micro-onduleur : limite " +
+                    "peut-être non appliquée, vérifiez la valeur " +
+                    "relue après rafraîchissement.",
             )
         }
 

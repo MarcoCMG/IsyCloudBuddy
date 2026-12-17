@@ -63,6 +63,12 @@
   directement au boîtier OpenDTU à l'adresse locale que vous saisissez
   (même réseau Wi-Fi), en HTTP local limité à cette adresse ; le mot
   de passe optionnel, stocké chiffré, n'est envoyé qu'à ce boîtier.
+- **Hoymiles WiFi officiel (HMS-W / DTU-WLite, local)** : aucun
+  cloud, aucun login. Le téléphone parle directement à l'appareil à
+  l'adresse locale que vous saisissez (même réseau Wi-Fi, port
+  10081), en lecture seule, toutes les ~60 s. Ce protocole local
+  Hoymiles est sans authentification sur le réseau domestique :
+  n'exposez jamais ce port sur Internet.
 - **Enphase — Envoy / IQ Gateway (local)** : la lecture est locale
   (même réseau Wi-Fi, HTTPS vers la passerelle à l'adresse que vous
   saisissez, lecture seule). Firmware 7 et plus : si vous saisissez

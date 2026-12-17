@@ -22,29 +22,28 @@ class V0346Test {
     fun parsingEtatLedLocal() {
         assertEquals(TitanLedMode.OFF, parseTitanLed(0.0))
         assertEquals(TitanLedMode.ON, parseTitanLed(1.0))
-        assertEquals(TitanLedMode.LOW_50, parseTitanLed(2.0))
+        assertEquals(TitanLedMode.ON, parseTitanLed(2.0))
         assertNull(parseTitanLed(null))
         assertNull(parseTitanLed(3.0))
         assertNull(parseTitanLed(0.5))
     }
 
     @Test
-    fun textesEtatDistinctsEtHonnets() {
-        assertTrue(
-            TitanLed.currentText(TitanLedMode.ON)
-                .contains("allumées (lu en local"),
+    fun boutonBasculeSansMessageNi50Pourcent() {
+        // État lu sur le bouton seul, allumé/éteint seulement :
+        // le 50 % n'existe pas sur les Titan.
+        assertEquals(
+            "Éteindre les LED",
+            TitanLed.buttonText(TitanLedMode.ON, null, null),
+        )
+        assertEquals(
+            "Allumer les LED",
+            TitanLed.buttonText(TitanLedMode.OFF, null, null),
         )
         assertTrue(
-            TitanLed.currentText(TitanLedMode.OFF)
-                .contains("éteintes (lu en local)"),
+            !TitanLed.buttonText(TitanLedMode.ON, null, null)
+                .contains("50"),
         )
-        assertTrue(
-            TitanLed.currentText(TitanLedMode.LOW_50)
-                .contains("50 %"),
-        )
-        val inconnu = TitanLed.currentText(null)
-        assertTrue(inconnu.contains("non remonté par le cloud"))
-        assertTrue(inconnu.contains("mode local"))
     }
 
     @Test
@@ -87,13 +86,14 @@ class V0346Test {
     }
 
     @Test
-    fun aucuneEcritureLedLocale() {
-        // Le sélecteur 35005 est retiré : TitanLed ne porte
-        // plus que la lecture 7171, aucun chemin SetData.
+    fun aucuneEcritureLedLocale35005() {
+        // Le sélecteur 35005 reste retiré et non réessayé.
+        // Depuis v0.3.78-dev, l'écriture locale LED passe
+        // par le point 7265 de Khirale, jamais 35005.
         assertEquals(7171, TitanLed.READ_REGISTER)
-        val methodes = TitanLed::class.java.methods.map { it.name }
-        assertTrue(methodes.none { it.contains("setData") })
-        val champs = TitanLed::class.java.fields.map { it.name }
-        assertTrue(champs.none { it.contains("WRITE") })
+        assertEquals(7265, TitanLed.WRITE_REGISTER_LOCAL)
+        assertTrue(
+            !TitanLed.localSetDataPath(1).contains("35005"),
+        )
     }
 }

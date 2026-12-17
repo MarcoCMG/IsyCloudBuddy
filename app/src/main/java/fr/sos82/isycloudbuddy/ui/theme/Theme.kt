@@ -9,6 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import fr.sos82.isycloudbuddy.domain.TABULAR_NUMBERS_FEATURE
 
 /** Palette Dark UI télémétrie, même charte que KiaPowerbuddy. */
 object IsyColors {
@@ -56,35 +57,45 @@ private val DarkColors = darkColorScheme(
     onError = Color(0xFF2B0A0A),
 )
 
+// Chiffres tabulaires partout (v0.3.82-dev) : largeur fixe
+// par chiffre, les valeurs au tick ne déplacent plus la
+// mise en page. N'affecte que les chiffres, pas les lettres.
 private val TelemetryTypography = Typography(
     displayLarge = TextStyle(
+        fontFeatureSettings = TABULAR_NUMBERS_FEATURE,
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
         fontSize = 56.sp, lineHeight = 60.sp,
     ),
     displayMedium = TextStyle(
+        fontFeatureSettings = TABULAR_NUMBERS_FEATURE,
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
         fontSize = 40.sp, lineHeight = 44.sp,
     ),
     headlineMedium = TextStyle(
+        fontFeatureSettings = TABULAR_NUMBERS_FEATURE,
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp, lineHeight = 28.sp,
     ),
     titleLarge = TextStyle(
+        fontFeatureSettings = TABULAR_NUMBERS_FEATURE,
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp, lineHeight = 24.sp,
     ),
     titleMedium = TextStyle(
+        fontFeatureSettings = TABULAR_NUMBERS_FEATURE,
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp, lineHeight = 20.sp,
     ),
-    bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp),
+    bodyLarge = TextStyle(fontFeatureSettings = TABULAR_NUMBERS_FEATURE, fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 22.sp),
+    bodyMedium = TextStyle(fontFeatureSettings = TABULAR_NUMBERS_FEATURE, fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFeatureSettings = TABULAR_NUMBERS_FEATURE, fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp),
     labelMedium = TextStyle(
+        fontFeatureSettings = TABULAR_NUMBERS_FEATURE,
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium,
         fontSize = 12.sp, lineHeight = 16.sp,
     ),
     labelSmall = TextStyle(
+        fontFeatureSettings = TABULAR_NUMBERS_FEATURE,
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium,
         fontSize = 11.sp, lineHeight = 14.sp,
     ),

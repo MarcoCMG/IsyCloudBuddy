@@ -87,7 +87,7 @@ fun BatteriesScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(
-                start = 16.dp, end = 16.dp,
+                start = PAGE_SIDE_MARGIN_DP, end = PAGE_SIDE_MARGIN_DP,
                 top = 10.dp + barInsets.top,
             ),
     ) {
@@ -125,6 +125,24 @@ fun BatteriesScreen(
                     request = host.request,
                     titanConfigs = vm.state.value.titanConfigs,
                     titanData = vm.state.value.titanData,
+                    ledPendingTargets =
+                        vm.state.value.ledPendingTargets,
+                    ledLastCommanded =
+                        vm.state.value.ledLastCommanded,
+                    ledDiagnostics =
+                        vm.state.value.ledDiagnostics,
+                    commandOutcomeSeq =
+                        vm.state.value.commandOutcomeSeq,
+                    commandOutcomeConfirmed =
+                        vm.state.value
+                            .commandOutcomeConfirmed,
+                    onLedToggle = {
+                        label, deviceId, target, serial, route ->
+                        vm.performLedControl(
+                            label, deviceId, target,
+                            serial, route,
+                        )
+                    },
                 )
             } else {
                 BatteriesPlanification(
@@ -531,6 +549,18 @@ private fun BatteriesCommandes(
         emptyList(),
     titanData: List<fr.sos82.isycloudbuddy.domain.TitanLocalData> =
         emptyList(),
+    ledPendingTargets: Map<Long, Int> = emptyMap(),
+    ledLastCommanded: Map<Long, Int> = emptyMap(),
+    ledDiagnostics: Map<Long, String> = emptyMap(),
+    commandOutcomeSeq: Long = 0L,
+    commandOutcomeConfirmed: Boolean? = null,
+    onLedToggle: (
+        label: String,
+        deviceId: Long,
+        target: Int,
+        serial: String?,
+        route: fr.sos82.isycloudbuddy.domain.TitanLedRoute,
+    ) -> Unit = { _, _, _, _, _ -> },
 ) {
 
     if (batteries.isEmpty()) {
@@ -548,8 +578,9 @@ private fun BatteriesCommandes(
     Text(
         if (standalone) {
             "Sans compte Isypower, les commandes cloud " +
-                "(mode, puissances, niveau min, LED…) sont " +
-                "indisponibles."
+                "(mode, puissances, niveau min…) sont " +
+                "indisponibles ; la LED locale reste " +
+                "possible si la Titan est configurée."
         } else {
             "Chaque commande demande votre confirmation avant envoi."
         },
@@ -623,7 +654,7 @@ private fun BatteriesCommandes(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
-    if (!standalone) {
+    run {
         BatteryControls(
             device = battery,
             hasMeterDevice = station.devices.any { it.isMeter },
@@ -632,6 +663,20 @@ private fun BatteriesCommandes(
             ledMode = titanData.firstOrNull {
                 it.deviceId == battery.deviceId
             }?.ledMode,
+            ledPendingTarget = ledPendingTargets[battery.deviceId],
+            ledLastCommanded = ledLastCommanded[battery.deviceId],
+            ledLocalAvailable = titanConfigs.any {
+                it.deviceId == battery.deviceId &&
+                    fr.sos82.isycloudbuddy.domain.TitanCadence
+                        .isLocal(it)
+            },
+            expert = expert,
+            ledDiagnostic = ledDiagnostics[battery.deviceId],
+            ledStandalone = standalone,
+            onLedToggle = onLedToggle,
+            commandOutcomeSeq = commandOutcomeSeq,
+            commandOutcomeConfirmed =
+                commandOutcomeConfirmed,
         )
     }
     if (demo) {

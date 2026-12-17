@@ -175,6 +175,14 @@ object NetworkScanner {
                 80 -> devices += fingerprintPort80(ip)
                 443 -> devices += fingerprintPort443(ip)
                 8080 -> devices += fingerprintPort8080(ip)
+                10081 -> devices += DetectedDevice(
+                    ip = ip,
+                    port = 10081,
+                    kind = DetectedKind.HOYMILES_WIFI,
+                    detail = "Port 10081 ouvert : Hoymiles WiFi " +
+                        "officiel probable (HMS-W ou DTU-WLite), " +
+                        "à confirmer par le test de connexion",
+                )
                 8899 -> devices += DetectedDevice(
                     ip = ip,
                     port = 8899,

@@ -360,10 +360,16 @@ fun HeroPlacementEditor(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(IsyColors.Background)
+            .background(
+                if (LocalGlassStyle.current) {
+                    androidx.compose.ui.graphics.Color.Transparent
+                } else {
+                    IsyColors.Background
+                },
+            )
             .verticalScroll(rememberScrollState())
             .padding(
-                start = 16.dp, end = 16.dp,
+                start = PAGE_SIDE_MARGIN_DP, end = PAGE_SIDE_MARGIN_DP,
                 top = 12.dp + barInsets.top,
                 bottom = 12.dp + barInsets.bottom,
             ),

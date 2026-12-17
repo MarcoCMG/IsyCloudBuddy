@@ -68,6 +68,7 @@ fun TitanLocalSection(
     vm: MainViewModel,
     station: Station,
     standalone: Boolean = false,
+    expert: Boolean = false,
 ) {
     val state by vm.state.collectAsState()
     var adding by remember { mutableStateOf(false) }
@@ -81,7 +82,7 @@ fun TitanLocalSection(
             "Titan en mode local",
             IsyColors.AccentGreen,
         )
-        Text(
+        if (expert) Text(
             if (standalone) {
                 "Relevés directs de chaque Titan sur votre Wi-Fi " +
                     "toutes les ~5 s (SOC, panneaux par chaîne, " +
@@ -114,11 +115,22 @@ fun TitanLocalSection(
                 battery.name,
                 when {
                     config == null -> "Cloud Isypower"
+                    // Simple (v0.3.76-dev) : une ligne par
+                    // Titan, détail et réglages en Expert.
+                    !expert && data != null && data.error == null ->
+                        config.mode.label + " · SOC " +
+                            formatPercent(data.socPercent) +
+                            " · PV " + formatPowerAbsW(data.pvTotalW)
+                    !expert && data?.error != null ->
+                        config.mode.label + " · lecture en échec"
+                    !expert -> config.mode.label
                     else -> config.mode.label + " · " +
                         titanFreshness(config, data, state.nowMs)
                 },
             )
-            if (config != null && data != null && data.error == null) {
+            if (expert && config != null && data != null &&
+                data.error == null
+            ) {
                 SensorRow(
                     "  SOC local · PV local",
                     "${formatPercent(data.socPercent)} · " +
@@ -177,7 +189,7 @@ fun TitanLocalSection(
                     modifier = Modifier.padding(vertical = 2.dp),
                 )
             }
-            if (config != null) {
+            if (expert && config != null) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(vertical = 4.dp),
@@ -258,13 +270,25 @@ fun TitanLocalSection(
                                 ),
                             )
                         },
+                        colors = sosSwitchColors(),
                     )
                 }
-                GhostButton(
-                    text = "Retirer le mode local de ${battery.name}",
-                    compact = true,
-                    onClick = { vm.deleteTitanLocal(battery.deviceId) },
-                    modifier = Modifier.fillMaxWidth(),
+                DeleteSourceSection(
+                    label = battery.name,
+                    kindLabel = "Titan en mode local",
+                    onDelete = {
+                        vm.deleteTitanLocal(battery.deviceId)
+                    },
+                    buttonText =
+                        "Retirer le mode local de ${battery.name}",
+                    title = "Retirer le mode local de " +
+                        "${battery.name} ?",
+                    summary = "La configuration locale de " +
+                        "« ${battery.name} » sera retirée de " +
+                        "l'application. Rien ne sera modifié " +
+                        "sur la batterie ; la lecture repassera " +
+                        "par le cloud si un compte est connecté.",
+                    confirmText = "Retirer",
                 )
             }
         }

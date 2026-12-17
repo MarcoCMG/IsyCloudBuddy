@@ -30,10 +30,11 @@ propre licence, dont les notices de copyright sont conservées.
 - **pysolarmanv5** (Jonathan McCrohan) — bibliothèque Solarman V5,
   référence du protocole logger Deye/Solarman.
   Licence MIT. https://github.com/jmccrohan/pysolarmanv5
-- **ha-hoymiles-wifi** — intégration Home Assistant Hoymiles WiFi,
-  consultée pour le périmètre Hoymiles (connecteur OpenDTU local
-  implémenté ici, DTU WiFi officiel non implémenté).
-  Licence MIT. https://github.com/suaveolent/ha-hoymiles-wifi
+- **suaveolent/hoymiles-wifi et ha-hoymiles-wifi** — bibliothèque et
+  intégration Home Assistant Hoymiles WiFi, références du connecteur
+  Hoymiles WiFi officiel local (HMS-W / DTU-WLite, protocole TCP
+  port 10081, lecture seule), réimplémenté en Kotlin, aucun code
+  repris. Licence MIT. https://github.com/suaveolent/ha-hoymiles-wifi
 - **enphase_envoy / pyenphase** — intégration Home Assistant Enphase
   et sa bibliothèque, référence du connecteur Enphase local
   (passerelle Envoy/IQ Gateway, obtention du jeton local).

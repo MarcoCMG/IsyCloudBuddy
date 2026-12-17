@@ -1630,13 +1630,11 @@ fun SourcesCard(vm: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
-            Text(
-                "Hoymiles WiFi officiel (HMS-W, DTU-Pro/WLite) : " +
-                    "protocole TCP propriétaire différent d'OpenDTU, " +
-                    "connecteur à venir. OpenDTU ne parle pas aux " +
-                    "micro-onduleurs à WiFi intégré.",
-                style = MaterialTheme.typography.bodySmall,
-                color = IsyColors.TextSecondary,
+            GhostButton(
+                text = "Ajouter Hoymiles WiFi — HMS-W / DTU-WLite (local)",
+                compact = true,
+                onClick = { addingKind = PvSourceKind.HOYMILES_WIFI },
+                modifier = Modifier.fillMaxWidth(),
             )
         } else {
             PvSourceForm(
@@ -1770,12 +1768,6 @@ internal fun PvSourceRow(vm: MainViewModel, config: PvSourceConfig) {
                     checkedTrackColor = IsyColors.Accent,
                 ),
             )
-            Spacer(Modifier.weight(1f))
-            GhostButton(
-                text = "Supprimer",
-                compact = true,
-                onClick = { vm.deletePvSource(config.sourceId) },
-            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -1886,6 +1878,16 @@ internal fun PvSourceRow(vm: MainViewModel, config: PvSourceConfig) {
                 style = MaterialTheme.typography.bodySmall,
                 color = IsyColors.TextSecondary,
             )
+        } else if (config.kind == PvSourceKind.HOYMILES_WIFI) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Voie de lecture : Local uniquement, sans login, " +
+                    "lecture seule, relecture toutes les ~60 s " +
+                    "(le DTU impose au moins 32 s entre lectures). " +
+                    "Aucune commande n'est proposée, même en Expert.",
+                style = MaterialTheme.typography.bodySmall,
+                color = IsyColors.TextSecondary,
+            )
         } else if (config.kind == PvSourceKind.OPENDTU) {
             Spacer(Modifier.height(8.dp))
             Text(
@@ -1943,6 +1945,13 @@ internal fun PvSourceRow(vm: MainViewModel, config: PvSourceConfig) {
                 )
             }
         }
+        // Suppression en bas du bloc, visible, confirmée
+        // (v0.3.74-dev) : plus au milieu des réglages.
+        DeleteSourceSection(
+            label = config.label,
+            kindLabel = config.kind.label,
+            onDelete = { vm.deletePvSource(config.sourceId) },
+        )
     }
 }
 
@@ -1974,6 +1983,7 @@ internal fun PvSourceForm(
             initialPort?.toString()
                 ?: when (kind) {
                     PvSourceKind.OPENDTU -> "80"
+                    PvSourceKind.HOYMILES_WIFI -> "10081"
                     PvSourceKind.ENPHASE_LOCAL -> "443"
                     else -> "8899"
                 },
@@ -2030,6 +2040,7 @@ internal fun PvSourceForm(
             port = port.toIntOrNull()?.coerceIn(1, 65535)
                 ?: when {
                     isDeye -> 8899
+                    kind == PvSourceKind.HOYMILES_WIFI -> 10081
                     kind == PvSourceKind.ENPHASE_LOCAL -> 443
                     else -> 80
                 },
@@ -2051,6 +2062,8 @@ internal fun PvSourceForm(
                 "password" to password,
                 "token" to enphaseToken.trim(),
             )
+            // Hoymiles WiFi local : aucun login, aucun secret.
+            kind == PvSourceKind.HOYMILES_WIFI -> emptyMap()
             else -> mapOf(
                 "username" to "admin",
                 "password" to password,
@@ -2255,6 +2268,44 @@ internal fun PvSourceForm(
                     password = true,
                 ) { password = it }
         }
+        if (kind == PvSourceKind.HOYMILES_WIFI) {
+                Text(
+                    "Micro-onduleur Hoymiles à WiFi intégré (HMS-W) " +
+                        "ou DTU-WLite officiel relié en radio à vos " +
+                        "micro-onduleurs, sur votre réseau local " +
+                        "(même Wi-Fi que le téléphone). Aucun login, " +
+                        "aucun mot de passe, aucun cloud : seule " +
+                        "l'adresse locale compte, port 10081.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IsyColors.TextSecondary,
+                )
+                Text(
+                    "Lecture seule, relecture toutes les ~60 s : " +
+                        "le DTU impose au moins 32 s entre lectures, " +
+                        "lire plus souvent peut couper son envoi " +
+                        "vers le cloud Hoymiles. Aucune commande " +
+                        "n'est proposée, même en mode Expert.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IsyColors.TextSecondary,
+                )
+                Text(
+                    "Attention, en connaissance de cause : ce " +
+                        "protocole local Hoymiles est sans " +
+                        "authentification sur votre réseau " +
+                        "domestique, écriture comprise côté " +
+                        "appareil. Cette application ne fait que " +
+                        "lire, mais tout appareil de votre réseau " +
+                        "peut en principe parler au DTU : gardez " +
+                        "votre Wi-Fi protégé et n'exposez jamais " +
+                        "ce port sur Internet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IsyColors.Warning,
+                )
+                PvTextField(
+                    "Adresse IP ou nom (HMS-W / DTU-WLite)", host,
+                ) { host = it }
+                PvTextField("Port (10081)", port) { port = it }
+        }
         if (kind == PvSourceKind.ENPHASE_LOCAL) {
                 Text(
                     "Passerelle Envoy / IQ Gateway sur votre réseau " +
@@ -2325,12 +2376,15 @@ internal fun PvSourceForm(
         }
         if ((isDeye && transport != PvTransportMode.CLOUD) ||
             kind == PvSourceKind.OPENDTU ||
+            kind == PvSourceKind.HOYMILES_WIFI ||
             kind == PvSourceKind.ENPHASE_LOCAL
         ) {
             DiscoverySection(
                 configuredHosts = state.configuredLocalHosts(),
                 filterKinds = when (kind) {
                     PvSourceKind.OPENDTU -> setOf(DetectedKind.OPENDTU)
+                    PvSourceKind.HOYMILES_WIFI ->
+                        setOf(DetectedKind.HOYMILES_WIFI)
                     PvSourceKind.ENPHASE_LOCAL ->
                         setOf(DetectedKind.ENPHASE)
                     else -> setOf(DetectedKind.DEYE_LOGGER)

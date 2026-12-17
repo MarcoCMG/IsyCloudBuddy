@@ -76,7 +76,7 @@ fun ProductionScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(
-                start = 16.dp, end = 16.dp,
+                start = PAGE_SIDE_MARGIN_DP, end = PAGE_SIDE_MARGIN_DP,
                 top = 12.dp + barInsets.top,
                 bottom = 12.dp + barInsets.bottom,
             ),

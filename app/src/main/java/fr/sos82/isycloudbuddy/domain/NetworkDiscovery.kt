@@ -25,6 +25,7 @@ enum class DetectedKind(val label: String, val defaultPort: Int) {
     DEYE_LOGGER("Logger Solarman/Deye probable", 8899),
     ENPHASE("Enphase — Envoy / IQ Gateway", 443),
     F1ATB("Routeur solaire F1ATB", 80),
+    HOYMILES_WIFI("Hoymiles WiFi officiel (HMS-W / DTU-WLite)", 10081),
 }
 
 /** Un appareil local détecté sur le réseau domestique. */
@@ -44,7 +45,7 @@ data class DetectedDevice(
 }
 
 /** Ports sondés pendant le scan du sous-réseau. */
-val DISCOVERY_PORTS = listOf(80, 443, 8080, 8899)
+val DISCOVERY_PORTS = listOf(80, 443, 8080, 8899, 10081)
 
 /**
  * Adresses IPv4 à sonder autour de [localIp] : le sous-réseau réel si

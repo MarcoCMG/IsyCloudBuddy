@@ -3,6 +3,7 @@ package fr.sos82.isycloudbuddy.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -72,6 +73,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -173,10 +177,21 @@ fun App(vm: MainViewModel = viewModel()) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Style verre partout (v0.3.75-dev) : fourni à la racine,
+    // fond dégradé profond derrière tous les écrans. Éteint
+    // par défaut : fond et rendu actuels inchangés. Le mode
+    // mural garde son rendu propre, verre coupé dedans.
+    val glassStyle = state.settings.glassStyle && !wallActive
+    CompositionLocalProvider(
+        LocalGlassStyle provides glassStyle,
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(IsyColors.Background)
+            .background(
+                if (glassStyle) Color.Transparent
+                else IsyColors.Background,
+            )
             // Insets système (v0.3.61-dev) : bord-à-bord forcé
             // (Android 15), le titre et les icônes se mélangeaient
             // à la barre de statut chez certains testeurs, et
@@ -187,6 +202,7 @@ fun App(vm: MainViewModel = viewModel()) {
                 else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
             )
     ) {
+        if (glassStyle) GlassBackground()
         when {
             showGuide -> GuideScreen(
                 onBack = { showGuide = false },
@@ -211,6 +227,7 @@ fun App(vm: MainViewModel = viewModel()) {
                 onWallActiveChange = { wallActive = it },
             )
         }
+    }
     }
 }
 
@@ -410,7 +427,7 @@ private fun MainScaffold(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
-                                start = 16.dp, end = 16.dp,
+                                start = PAGE_SIDE_MARGIN_DP, end = PAGE_SIDE_MARGIN_DP,
                                 top = 16.dp + barInsets.top,
                                 bottom = 16.dp + barInsets.bottom,
                             ),
@@ -693,7 +710,13 @@ private fun MainScaffold(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(IsyColors.Background),
+            .background(
+                if (LocalGlassStyle.current) {
+                    Color.Transparent
+                } else {
+                    IsyColors.Background
+                },
+            ),
     ) {
         // Contenu d'abord, bandeaux par-dessus.
         CompositionLocalProvider(
@@ -713,8 +736,51 @@ private fun MainScaffold(
                         size.height.toDp()
                     }
                 }
-                .background(topBarColor(state.settings.translucentBars))
-                .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp)
+                .then(
+                    if (LocalGlassStyle.current) {
+                        // Bandeau haut verre : dégradé profond,
+                        // translucide seulement si l'option
+                        // « Bandeaux translucides » est activée,
+                        // opaque sinon (v0.3.81-dev).
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF0E2A4A).copy(
+                                        alpha = fr.sos82
+                                            .isycloudbuddy.domain
+                                            .glassTopBarAlpha(
+                                                state.settings
+                                                    .translucentBars,
+                                                fr.sos82
+                                                    .isycloudbuddy
+                                                    .domain
+                                                    .GLASS_TOP_BAR_TOP_ALPHA,
+                                            ),
+                                    ),
+                                    Color(0xFF0A1E38).copy(
+                                        alpha = fr.sos82
+                                            .isycloudbuddy.domain
+                                            .glassTopBarAlpha(
+                                                state.settings
+                                                    .translucentBars,
+                                                fr.sos82
+                                                    .isycloudbuddy
+                                                    .domain
+                                                    .GLASS_TOP_BAR_BOTTOM_ALPHA,
+                                            ),
+                                    ),
+                                ),
+                            ),
+                        )
+                    } else {
+                        Modifier.background(
+                            topBarColor(
+                                state.settings.translucentBars,
+                            ),
+                        )
+                    },
+                )
+                .padding(start = PAGE_SIDE_MARGIN_DP, end = 8.dp, top = 14.dp, bottom = 4.dp)
         ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
@@ -963,16 +1029,72 @@ private fun MainScaffold(
                     }
                 },
         ) {
+            val floatingBar = state.settings.floatingBar
+            if (!floatingBar) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(BottomBarDividerColor),
+                )
+            }
+            // Barre flottante verre (v0.3.75-dev, option
+            // séparée éteinte par défaut) : décollée des bords,
+            // bordure lumineuse, halo cyan SOS82, translucide
+            // seulement si « Bandeaux translucides » est
+            // activé, opaque sinon (v0.3.81-dev),
+            // libellés conservés. La hauteur mesurée inclut
+            // les marges : rien n'est coupé au repos, insets
+            // système inchangés à la racine.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.dp)
-                    .background(BottomBarDividerColor),
-            )
+                    .padding(
+                        start = if (floatingBar) 14.dp else 0.dp,
+                        end = if (floatingBar) 14.dp else 0.dp,
+                        bottom = if (floatingBar) 12.dp else 0.dp,
+                    ),
+            ) {
             NavigationBar(
-                containerColor = bottomBarColor(
-                    state.settings.translucentBars,
-                ),
+                modifier = if (floatingBar) {
+                    Modifier
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = RoundedCornerShape(28.dp),
+                            ambientColor = IsyColors.Accent
+                                .copy(alpha = 0.35f),
+                            spotColor = IsyColors.Accent
+                                .copy(alpha = 0.35f),
+                        )
+                        .clip(RoundedCornerShape(28.dp))
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White
+                                        .copy(alpha = 0.45f),
+                                    IsyColors.Accent
+                                        .copy(alpha = 0.35f),
+                                ),
+                            ),
+                            shape = RoundedCornerShape(28.dp),
+                        )
+                } else {
+                    Modifier
+                },
+                containerColor = if (floatingBar) {
+                    // Même option que les bandeaux
+                    // (v0.3.81-dev) : opaque si « Bandeaux
+                    // translucides » est éteint, translucide
+                    // s'il est allumé.
+                    floatingBarColor(
+                        state.settings.translucentBars,
+                    )
+                } else {
+                    bottomBarColor(
+                        state.settings.translucentBars,
+                    )
+                },
                 tonalElevation = 0.dp,
                 windowInsets = WindowInsets(0, 0, 0, 0),
             ) {
@@ -1008,10 +1130,16 @@ private fun MainScaffold(
                             selectedTextColor = IsyColors.Accent,
                             unselectedIconColor = IsyColors.TextSecondary,
                             unselectedTextColor = IsyColors.TextSecondary,
-                            indicatorColor = IsyColors.SurfaceElevated,
+                            indicatorColor = if (floatingBar) {
+                                IsyColors.Accent
+                                    .copy(alpha = 0.22f)
+                            } else {
+                                IsyColors.SurfaceElevated
+                            },
                         ),
                     )
                 }
+            }
             }
         }
     }
@@ -1046,7 +1174,7 @@ private fun TermsScreen(onAccept: () -> Unit, onOpenGuide: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(horizontal = PAGE_SIDE_MARGIN_DP, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Spacer(Modifier.height(24.dp))
@@ -1116,7 +1244,7 @@ private fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(horizontal = PAGE_SIDE_MARGIN_DP, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Spacer(Modifier.height(32.dp))
@@ -1260,7 +1388,7 @@ private fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(
-                start = 16.dp, end = 16.dp,
+                start = PAGE_SIDE_MARGIN_DP, end = PAGE_SIDE_MARGIN_DP,
                 top = 12.dp + barInsets.top,
             ),
     ) {
@@ -1503,11 +1631,20 @@ private fun SettingsScreen(
                 SensorRow("Nom d'utilisateur", state.username ?: "—")
                 SensorRow("Centrales découvertes", (state.snapshot?.stations?.size ?: 0).toString())
                 Spacer(Modifier.height(8.dp))
-                GhostButton(
-                    text = "Retirer le compte Isypower",
-                    onClick = { vm.logout() },
-                    modifier = Modifier.fillMaxWidth(),
-                    contentColor = IsyColors.Error,
+                DeleteSourceSection(
+                    label = state.username ?: "compte Isypower",
+                    kindLabel = "Compte Isypower",
+                    onDelete = { vm.logout() },
+                    buttonText = "Retirer le compte Isypower",
+                    title = "Retirer le compte Isypower ?",
+                    summary = "Vos identifiants chiffrés et le " +
+                        "cache cloud seront effacés de ce " +
+                        "téléphone. Vos sources externes, " +
+                        "emplacements, renommages, compteur qui " +
+                        "fait foi et historique sont conservés : " +
+                        "l'application continuera sans compte, " +
+                        "et vous pourrez le reconnecter plus tard.",
+                    confirmText = "Retirer",
                 )
                 Text(
                     "Le retrait efface vos identifiants chiffrés et le " +
@@ -1657,9 +1794,74 @@ private fun SettingsScreen(
             }
             Text(
                 "Éteint par défaut : bandeaux du haut et du bas " +
-                    "opaques. Activé : ils deviennent translucides, " +
-                    "le contenu défile dessous et se devine à " +
-                    "travers. Aperçu immédiat, haut et bas ensemble.",
+                    "opaques, barre flottante comprise. Activé : " +
+                    "ils deviennent translucides, le contenu " +
+                    "défile dessous et se devine à travers. " +
+                    "Aperçu immédiat, haut et bas ensemble.",
+                style = MaterialTheme.typography.bodySmall,
+                color = IsyColors.TextSecondary,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Style verre",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = IsyColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Switch(
+                    checked = state.settings.glassStyle,
+                    onCheckedChange = { vm.setGlassStyle(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = IsyColors.Background,
+                        checkedTrackColor = IsyColors.Accent,
+                    ),
+                )
+            }
+            Text(
+                "Éteint par défaut : affichage actuel inchangé. " +
+                    "Activé : design verre sur tous les écrans — " +
+                    "fond dégradé profond, cartes translucides à " +
+                    "bordure lumineuse, boutons qui s'éclairent " +
+                    "en cyan SOS82, gros chiffres. Aucun chiffre " +
+                    "ne change, aperçu immédiat. Le mode mural " +
+                    "garde son rendu propre.",
+                style = MaterialTheme.typography.bodySmall,
+                color = IsyColors.TextSecondary,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Barre du bas flottante",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = IsyColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Switch(
+                    checked = state.settings.floatingBar,
+                    onCheckedChange = { vm.setFloatingBar(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = IsyColors.Background,
+                        checkedTrackColor = IsyColors.Accent,
+                    ),
+                )
+            }
+            Text(
+                "Option séparée, éteinte par défaut : barre " +
+                    "collée au bord. Activée : barre flottante " +
+                    "en verre, décollée des bords, libellés " +
+                    "conservés. Elle suit « Bandeaux " +
+                    "translucides » : opaque si l'option est " +
+                    "éteinte, translucide si elle est allumée. " +
+                    "Aperçu immédiat.",
                 style = MaterialTheme.typography.bodySmall,
                 color = IsyColors.TextSecondary,
             )
@@ -1781,9 +1983,15 @@ private fun GuideScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(IsyColors.Background)
+            .background(
+                if (LocalGlassStyle.current) {
+                    Color.Transparent
+                } else {
+                    IsyColors.Background
+                },
+            )
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = PAGE_SIDE_MARGIN_DP, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1891,6 +2099,15 @@ private fun GuideScreen(
                 "Attention : OpenDTU ne parle pas aux micro-onduleurs Hoymiles à WiFi intégré (HMS-W) ni aux DTU officiels.",
         )
         GuideCard(
+            "Hoymiles WiFi officiel · HMS-W / DTU-WLite (local)",
+            "1. Votre micro-onduleur HMS-W (WiFi intégré) ou votre DTU-WLite (relié en radio à vos micro-onduleurs) doit être sur le Wi-Fi maison et produire, en journée.\n\n" +
+                "2. Appareils → Ajouter un appareil → « Détecter sur le réseau » : un port 10081 ouvert signale un Hoymiles WiFi probable, touchez-le. Sinon, choisissez « Hoymiles WiFi officiel » et saisissez son adresse à la main, port 10081.\n\n" +
+                "3. Aucun login, aucun mot de passe, aucun cloud : touchez « Tester / détecter », vérifiez les micro-onduleurs et valeurs affichés, puis « Enregistrer ».\n\n" +
+                "4. La relecture se fait toutes les ~60 s, c'est normal : le DTU impose au moins 32 s entre lectures, et lire plus souvent peut couper son envoi vers le cloud Hoymiles.\n\n" +
+                "Attention, en connaissance de cause : ce protocole local est sans authentification sur votre réseau domestique, écriture comprise côté appareil. Cette application ne fait que lire et ne propose aucune commande, même en Expert, mais gardez votre Wi-Fi protégé et n'exposez jamais ce port sur Internet.\n\n" +
+                "OpenDTU reste un autre matériel, inchangé : il ne parle pas aux HMS-W, et ce connecteur ne parle pas à OpenDTU.",
+        )
+        GuideCard(
             "Enphase · Envoy (local)",
             "1. Votre passerelle Envoy / IQ Gateway doit être sur le Wi-Fi maison.\n\n" +
                 "2. Détection automatique, ou adresse à la main (port 443 sur les firmwares récents).\n\n" +
@@ -1916,6 +2133,12 @@ private fun GuideScreen(
             "1. Activez d'abord l'API locale HTTP du compteur, en connaissance de cause : elle est sans mot de passe sur votre réseau local (voir la section Compteurs réseau).\n\n" +
                 "2. Détection automatique, ou adresse à la main, port 8080.\n\n" +
                 "3. Testez, enregistrez, puis choisissez si ce compteur fait foi pour le réseau.",
+        )
+        GuideCard(
+            "Supprimer une source en double ou en trop",
+            "Chaque source ajoutée (Deye, Hoymiles, Enphase, compteur Shelly ou MR1) a un bouton « Supprimer cette source » en bas de son bloc, dans Appareils comme dans Réglages → Compte et sources — même si elle est en échec ou inactive.\n\n" +
+                "Une confirmation nomme la source avant suppression : vérifiez que c'est bien le doublon, pas celle qui fonctionne.\n\n" +
+                "La suppression efface ses identifiants chiffrés de ce téléphone ; rien n'est modifié sur l'appareil ni dans son cloud, et vous pourrez la rajouter plus tard.",
         )
         GuideChapter("2 · Lire et comprendre")
         GuideCard(
@@ -1943,7 +2166,31 @@ private fun GuideScreen(
                 "celui du bas. Les libellés et les icônes " +
                 "gardent leur contraste, même au-dessus de la " +
                 "photo de votre maison. Éteinte, les bandeaux " +
-                "restent opaques, comme avant.",
+                "restent opaques, comme avant — barre du bas " +
+                "flottante et bandeau du haut en style verre " +
+                "compris.",
+        )
+        GuideCard(
+            "Style verre et barre flottante",
+            "Deux options, éteintes par défaut : Réglages, " +
+                "Affichage et mode mural. « Style verre » " +
+                "applique le verre dépoli à tous les écrans : " +
+                "fond dégradé bleu profond, cartes " +
+                "translucides à bordure lumineuse, boutons qui " +
+                "s'éclairent en cyan SOS82, gros chiffres et " +
+                "libellés complets. Les pastilles de variation " +
+                "du Bilan n'apparaissent que lorsqu'une " +
+                "période comparable complète a déjà été lue, " +
+                "jamais inventées. « Barre du bas flottante » " +
+                "décolle la navigation des bords, en verre, " +
+                "libellés conservés ; elle suit « Bandeaux " +
+                "translucides » : opaque si l'option est " +
+                "éteinte, translucide si elle est allumée. " +
+                "Aucun " +
+                "chiffre et aucun calcul ne changent, le mode " +
+                "mural garde son rendu propre. Éteintes, " +
+                "l'application retrouve exactement son " +
+                "affichage actuel.",
         )
         GuideCard(
             "Lire la scène de flux",
@@ -2126,14 +2373,37 @@ private fun GuideScreen(
                 "confirmation. Si vous avez plusieurs Titan, " +
                 "choisissez-la en haut de l'onglet Commandes : " +
                 "une seule s'affiche à la fois. L'état des " +
-                "LED s'affiche au-dessus des boutons " +
-                "« LED allumer / éteindre » : il est lu en " +
-                "local si la Titan est configurée en mode " +
-                "local, car le cloud ne le remonte pas ; " +
-                "sans lecture locale, il est dit non " +
-                "remonté plutôt qu'inventé. Sans compte " +
-                "Isypower, les commandes cloud sont " +
-                "indisponibles. La configuration du mode " +
+                "LED se lit à la couleur du petit bouton " +
+                "unique « Allumer les LED » ou « Éteindre " +
+                "les LED » (vert = allumées, sombre = " +
+                "éteintes, orange = en cours), " +
+                "selon l'état lu en local si la Titan est " +
+                "configurée en mode local, car le cloud ne " +
+                "le remonte pas ; sans lecture locale, il " +
+                "est dit non remonté plutôt qu'inventé. " +
+                "La commande part en local en priorité, le " +
+                "cloud seulement si le local est " +
+                "indisponible. Après la bascule, l'état " +
+                "est relu en local " +
+                "sur cette seule Titan, sans relire tout le " +
+                "cloud ; pendant ce temps, « en cours » est " +
+                "affiché et un halo pulse autour du bouton " +
+                "et du panneau, car l'appareil met " +
+                "quelques secondes à appliquer : un éclair " +
+                "vert signale l'état relu confirmé, un " +
+                "retour orange discret un état non " +
+                "confirmé. Le même halo accompagne les " +
+                "autres commandes (Titan, borne, limiteur " +
+                "Deye). Le message de résultat s'efface " +
+                "tout seul après quelques secondes. " +
+                "En mode Expert, un diagnostic " +
+                "discret sous le bouton dit la voie " +
+                "utilisée et ce que la relecture locale " +
+                "a vu ; deux boutons de test Expert " +
+                "permettent d'essayer le local seul ou " +
+                "le cloud seul. Sans compte Isypower, " +
+                "seule la LED locale reste possible. " +
+                "La configuration du mode " +
                 "local des Titan se fait dans Appareils. " +
                 "La gestion des programmes batteries " +
                 "se fait dans l'onglet Planification, " +
@@ -2277,8 +2547,13 @@ private fun GuideScreen(
                 "manuelles, prise secours, calibration. Compteur : blocage et limite " +
                 "d'injection. Borne : démarrage/arrêt, mode " +
                 "(Intelligent / Manuel / Hybride), options réseau et batterie, " +
-                "puissance de charge max, délestage, priorité. Chaque envoi demande " +
-                "votre confirmation, puis l'état est relu depuis le cloud.",
+                "puissance de charge max, délestage, priorité de charge " +
+                "(Borne ou Titan). Touchez un libellé de commande " +
+                "pour une petite explication en pop. Chaque envoi demande " +
+                "votre confirmation. La LED part en local en " +
+                "priorité (cloud en repli seulement) ; les " +
+                "autres commandes Titan restent cloud à ce " +
+                "stade, état relu ensuite.",
         )
         GuideCard(
             "Affichage Simple / Expert",
@@ -2299,7 +2574,14 @@ private fun GuideScreen(
                 "diagnostic de l'historique cloud (replié " +
                 "quand tout va bien). Aucun chiffre " +
                 "ne change selon le mode, seule la densité " +
-                "d'information. Sur la courbe Puissances du " +
+                "d'information. Dans Appareils, Simple tient " +
+                "en lignes compactes : un appareil hors ligne " +
+                "ou en échec est teinté en rouge, l'icône " +
+                "Wi-Fi porte sa valeur en dBm quand elle est " +
+                "remontée, et un micro-onduleur hors ligne " +
+                "dit sa dernière lecture connue ; le détail " +
+                "complet des Titan et des sources est en " +
+                "Expert. Sur la courbe Puissances du " +
                 "jour, touchez une série de la légende pour " +
                 "l'afficher ou la masquer (PV, maison, borne, " +
                 "batterie, réseau, SOC de chaque batterie " +
@@ -2310,7 +2592,7 @@ private fun GuideScreen(
             "Module Borne",
             "Si une borne de recharge est découverte, elle a son module " +
                 "dédié dans la barre du bas (et la pastille Borne de " +
-                "l'accueil y conduit), en deux sous-onglets comme " +
+                "l'accueil y conduit), en trois sous-onglets comme " +
                 "Batteries. « Vue » : état et puissance en tête, " +
                 "énergie du jour lue dans le cloud, statistiques de " +
                 "charge par jour avec courbe à échelles et coût " +
@@ -2318,7 +2600,24 @@ private fun GuideScreen(
                 "contrôle ; en mode Expert, le « Détail " +
                 "technique » déplie mois/année/total. " +
                 "« Commandes » : uniquement les contrôles, " +
-                "derrière confirmations. En tête de la Vue, une " +
+                "derrière confirmations. « Planification » : " +
+                "les programmes de charge du mode Hybride, " +
+                "lus et enregistrés dans le cloud, avec " +
+                "anneau 24 h, jours et périodes Manuel, " +
+                "Veille ou Intelligent. Vous pouvez créer, " +
+                "modifier, activer, désactiver et supprimer " +
+                "un programme : chaque envoi est confirmé " +
+                "par un résumé, puis relu et comparé, sans " +
+                "réessai automatique en cas de refus. " +
+                "Accessible en mode Hybride seulement : " +
+                "dans un autre mode, l'écran le dit et " +
+                "propose la bascule, jamais silencieuse. " +
+                "Hors plages : intelligent, solaire " +
+                "d'abord. Les caractéristiques de la borne " +
+                "(puissances min/max, pas de réglage, options, " +
+                "priorité de charge) sont dans sa fiche " +
+                "Appareils, valeurs lues seulement. " +
+                "En tête de la Vue, une " +
                 "illustration de véhicule en charge, " +
                 "remplaçable par la photo de votre véhicule via la " +
                 "petite icône crayon en coin de l'image " +
@@ -2519,7 +2818,8 @@ private fun GuideScreen(
             "Dans Appareils → Ajouter un appareil, le bouton « Détecter " +
                 "sur le réseau » cherche vos appareils locaux (compteur " +
                 "Shelly, boîtier OpenDTU, batteries Titan, compteur MR1, " +
-                "logger Deye) sur votre Wi-Fi maison : annonces mDNS et " +
+                "logger Deye, Hoymiles WiFi officiel) sur votre Wi-Fi " +
+                "maison : annonces mDNS et " +
                 "scan du réseau local, uniquement quand vous touchez le " +
                 "bouton, en lecture seule et sans rien envoyer à " +
                 "l'extérieur. Touchez un résultat pour pré-remplir le " +
@@ -2557,7 +2857,13 @@ private fun GuideScreen(
                 "désactivé. Attention : OpenDTU ne parle pas aux " +
                 "micro-onduleurs Hoymiles à WiFi intégré (HMS-W) ni " +
                 "aux DTU officiels, qui utilisent un protocole " +
-                "propriétaire différent (connecteur à venir). " +
+                "propriétaire différent, lu par le connecteur " +
+                "« Hoymiles WiFi officiel » ci-dessus (adresse " +
+                "locale, port 10081, sans login, lecture seule, " +
+                "relecture ~60 s car le DTU impose au moins 32 s " +
+                "entre lectures ; protocole sans authentification " +
+                "sur le réseau domestique, aucune commande " +
+                "proposée). " +
                 "Cadences de relecture au premier plan : Hoymiles/" +
                 "OpenDTU toutes les ~8 secondes (quasi-live, ~6 " +
                 "secondes pendant le mode live Isypower, synchronisé " +
@@ -2568,7 +2874,15 @@ private fun GuideScreen(
                 "réserve : en dessous de 30 secondes, risque de " +
                 "pilonnage et de saturation du logger, surtout si " +
                 "Home Assistant le lit aussi, avec erreurs et " +
-                "valeurs figées possibles. En Simple, aucun " +
+                "valeurs figées possibles. En mode Expert, la " +
+                "fiche d'un micro-onduleur affiche tout ce qui " +
+                "est lu : panneaux distincts (puissance, tension, " +
+                "courant, énergies), température, limiteur de " +
+                "puissance et réseau AC quand l'appareil les " +
+                "remonte ; une valeur absente n'est jamais " +
+                "mentionnée. Pour un Deye en local, le limiteur " +
+                "se règle aussi en Expert (0 à 100 %, confirmation " +
+                "avant envoi, valeur relue ensuite). En Simple, aucun " +
                 "sélecteur : la cadence choisie reste appliquée. " +
                 "L'âge " +
                 "de chaque relevé est affiché ; au-delà du double " +
@@ -2616,7 +2930,15 @@ private fun GuideScreen(
                 "lue n'expose pas la pince seule, l'app le dit et " +
                 "affiche le total tel quel ; le choix est toujours " +
                 "effectif en lecture locale. Lecture seule, " +
-                "identifiants chiffrés dans l'app uniquement.",
+                "identifiants chiffrés dans l'app uniquement. " +
+                "Compteurs Indevolt SMD1/SMD3 : à venir, " +
+                "non intégrés pour le moment. Ils ne " +
+                "fonctionnent pas en autonomie et se lisent " +
+                "à travers une batterie Titan ou Indevolt ; " +
+                "seules la connexion et la puissance sont " +
+                "prouvées, sans énergie import/export ni " +
+                "détail par phase. En l'état, ils ne peuvent " +
+                "donc ni faire foi ni alimenter le Bilan.",
         )
         GuideCard(
             "Titan en mode local",
@@ -2707,7 +3029,8 @@ private fun GuideScreen(
                 "Isypower » fait fonctionner l'application avec " +
                 "vos seuls équipements connectés : micro-onduleurs " +
                 "Deye (local ou cloud Solarman), Hoymiles " +
-                "OpenDTU et Enphase local pour la production, compteur Shelly ou " +
+                "OpenDTU, Hoymiles WiFi officiel et Enphase local pour la " +
+                "production, compteur Shelly ou " +
                 "Solarman MR1 pour le réseau et la maison " +
                 "(recalculée par le bilan), batteries Titan en " +
                 "mode local. Ajoutez la première source dans " +
@@ -2784,13 +3107,14 @@ private fun GuideScreen(
             "Le cloud Solarman exige des clés personnelles " +
                 "(appId/appSecret, mode Expert) en plus du " +
                 "login : aucun flux login/mot de passe seul " +
-                "documenté n'existe. Hoymiles WiFi officiel, " +
-                "Enphase, Indevolt, les micro-onduleurs, le " +
+                "documenté n'existe. Enphase Cloud, Indevolt, " +
+                "les micro-onduleurs, le " +
                 "Smart Meter et la borne Isypower en local " +
                 "figurent " +
                 "« à venir » dans Ajouter un appareil, sans " +
                 "faux écran. Les " +
-                "sources locales (Deye local, OpenDTU, Enphase " +
+                "sources locales (Deye local, OpenDTU, Hoymiles WiFi " +
+                "officiel, Enphase " +
                 "local, Shelly " +
                 "local, MR1, Titan local, routeur F1ATB) ne " +
                 "répondent que sur " +
@@ -2815,7 +3139,8 @@ private fun GuideScreen(
                 "officielle Solarman et OpenDTU ; connexion locale " +
                 "Solarman/Deye d'après ha-solarman de David Rapan et " +
                 "pysolarmanv5 de Jonathan McCrohan (MIT), et " +
-                "ha-hoymiles-wifi (MIT), compteur MR1-D5-W d'après " +
+                "hoymiles-wifi et ha-hoymiles-wifi de suaveolent (MIT), " +
+                "compteur MR1-D5-W d'après " +
                 "l'intégration de Khirale (MIT), mode local Titan " +
                 "d'après l'intégration izypower_titan de Khirale " +
                 "(MIT), compteur Shelly " +

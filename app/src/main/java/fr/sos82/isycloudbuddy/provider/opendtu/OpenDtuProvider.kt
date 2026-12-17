@@ -17,9 +17,9 @@ import java.net.URLEncoder
  * WiFi intégré, boîtier DIY ESP32 + radio). Lecture HTTP JSON sur le
  * réseau domestique uniquement, aucun cloud.
  *
- * À ne pas confondre avec le DTU WiFi officiel Hoymiles (HMS-xxxxW,
- * DTU-Pro/WLite) : protocole TCP 10081 propriétaire, connecteur
- * distinct annoncé « à venir » dans l'UI.
+ * À ne pas confondre avec le Hoymiles WiFi officiel (HMS-W,
+ * DTU-WLite) : protocole TCP 10081, connecteur distinct
+ * (provider/hoymileswifi). OpenDTU inchangé.
  */
 class OpenDtuProvider(
     private val sourceId: String,

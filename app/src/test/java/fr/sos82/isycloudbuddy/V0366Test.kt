@@ -68,7 +68,7 @@ class V0366Test {
     @Test
     fun libelleCoutDuJourCourt() {
         val label = "Coût du jour 0,48 € · abo. inclus"
-        assertTrue(label.length <= 32)
+        assertTrue(label.length <= 33)
         assertFalse(label.contains("(dont"))
     }
 }

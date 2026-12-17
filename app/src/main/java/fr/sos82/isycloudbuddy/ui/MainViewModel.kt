@@ -40,6 +40,9 @@ import fr.sos82.isycloudbuddy.domain.mergeMeterData
 import fr.sos82.isycloudbuddy.provider.MeterSourcesSync
 import fr.sos82.isycloudbuddy.domain.TitanCadence
 import fr.sos82.isycloudbuddy.domain.TitanLocalConfig
+import fr.sos82.isycloudbuddy.domain.TitanLed
+import fr.sos82.isycloudbuddy.domain.TitanLedMode
+import fr.sos82.isycloudbuddy.domain.TitanLedRoute
 import fr.sos82.isycloudbuddy.domain.TitanLocalData
 import fr.sos82.isycloudbuddy.domain.LOCAL_STATION_ID
 import fr.sos82.isycloudbuddy.domain.buildStandaloneSnapshot
@@ -158,6 +161,18 @@ data class CloudProgramsState(
     val lastResult: String? = null,
 )
 
+/** État du planificateur borne cloud (v0.3.84-dev). */
+data class EvCalendarState(
+    val calendar:
+        fr.sos82.isycloudbuddy.domain.EvCalendarData? = null,
+    val loading: Boolean = false,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val readAtMs: Long? = null,
+    val lastResult: String? = null,
+    val writeResults: Map<String, String> = emptyMap(),
+)
+
 data class UiState(
     val phase: AppPhase = AppPhase.LOADING,
     val snapshot: Snapshot? = null,
@@ -170,6 +185,16 @@ data class UiState(
      * ne les grise plus.
      */
     val sendingControl: Boolean = false,
+    /**
+     * Résultat de la dernière commande terminée
+     * (v0.3.79-dev, animations d'attente) : compteur
+     * incrémenté à chaque fin d'envoi, confirmé seulement
+     * si l'état relu est conforme à la cible. Sert
+     * uniquement à l'éclair de confirmation / au retour
+     * discret des panneaux de commandes.
+     */
+    val commandOutcomeSeq: Long = 0L,
+    val commandOutcomeConfirmed: Boolean? = null,
     val errorMessage: String? = null,
     val errorCode: String? = null,
     /** Note Expert discrète pendant une pause cloud 429/503. */
@@ -215,6 +240,12 @@ data class UiState(
     /** Mode local des Titan (v0.3.7). */
     val titanConfigs: List<TitanLocalConfig> = emptyList(),
     val titanData: List<TitanLocalData> = emptyList(),
+    /** Bascule LED en cours par Titan (v0.3.76-dev) : cible 0/1. */
+    val ledPendingTargets: Map<Long, Int> = emptyMap(),
+    /** Dernière cible LED envoyée, état cloud non remonté. */
+    val ledLastCommanded: Map<Long, Int> = emptyMap(),
+    /** Diagnostic Expert du dernier envoi LED, sans identifiant. */
+    val ledDiagnostics: Map<Long, String> = emptyMap(),
     val titanBusy: Boolean = false,
     val titanMessage: String? = null,
     val titanTestData: TitanLocalData? = null,
@@ -265,6 +296,9 @@ data class UiState(
     val vehicleDimPercent: Int = 25,
     /** Programmes batteries cloud (v0.3.43), par deviceId :
      *  liste lue, date de lecture, dernier résultat. */
+    /** Planificateur borne par deviceId (v0.3.84-dev). */
+    val evCalendars: Map<Long, EvCalendarState> =
+        emptyMap(),
     val cloudPrograms: Map<Long, CloudProgramsState> =
         emptyMap(),
     /** Alerte veille jour rouge (v0.3.45-dev). */
@@ -562,6 +596,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     recordHistory(it)
                     afterSnapshot(it)
                 }
+                scheduleEphemeralInfoClear()
                 refreshExternal(force = true)
                 RefreshWorker.updateSchedule(getApplication())
             } catch (e: Throwable) {
@@ -1062,7 +1097,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _state.update { it.copy(snapshot = demoTransform(current)) }
                     }
                     _state.update {
-                        it.copy(sendingControl = false, infoMessage = "$label : appliqué en mode démo (aucun envoi).")
+                        it.copy(
+                            sendingControl = false,
+                            commandOutcomeSeq =
+                                it.commandOutcomeSeq + 1,
+                            commandOutcomeConfirmed = true,
+                            infoMessage = "$label : appliqué " +
+                                "en mode démo (aucun envoi).",
+                        )
                     }
                 } else {
                     // Contrôles spécifiques Isypower : couplage assumé, voir
@@ -1076,18 +1118,372 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             snapshot = publish(snapshot),
                             sendingControl = false,
+                            commandOutcomeSeq =
+                                it.commandOutcomeSeq + 1,
+                            commandOutcomeConfirmed = true,
                             fromCache = false,
                             infoMessage = "$label : commande envoyée, état relu depuis le cloud.",
                         )
                     }
                 }
+                scheduleEphemeralInfoClear()
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update {
                     it.copy(
                         sendingControl = false,
+                        commandOutcomeSeq =
+                            it.commandOutcomeSeq + 1,
+                        commandOutcomeConfirmed = false,
                         errorMessage = "$label : ${userMessage(e)}",
                         errorCode = (e as? IzyException)?.diagnosticCode,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Bascule LED Titan (v0.3.78-dev) : LOCAL prioritaire
+     * (Indevolt.SetData point 7265, Khirale + doc Indevolt),
+     * cloud Stefan seulement si le local est indisponible
+     * ou refusé, ou si la Titan est réglée en mode Cloud.
+     * Les tests Expert LOCAL_ONLY / CLOUD_ONLY sont
+     * indépendants, sans repli, un bouton par voie, résultat
+     * conservé en diagnostic sans identifiant. Après envoi,
+     * relecture locale ciblée bornée de cette seule Titan
+     * (7171), jamais de cycle cloud complet. 35005 n'est
+     * pas réessayé : inefficace en v0.3.45-dev.
+     */
+    fun performLedControl(
+        label: String,
+        deviceId: Long,
+        target: Int,
+        serial: String?,
+        route: TitanLedRoute = TitanLedRoute.AUTO_LOCAL_FIRST,
+    ) {
+        if (_state.value.sendingControl ||
+            _state.value.ledPendingTargets.containsKey(deviceId)
+        ) return
+        val config0 = _state.value.titanConfigs
+            .firstOrNull { it.deviceId == deviceId }
+        val localConfigured = config0 != null &&
+            TitanLed.autoUsesLocal(config0.mode, config0.enabled)
+        if (_state.value.standalone &&
+            route == TitanLedRoute.CLOUD_ONLY
+        ) {
+            _state.update {
+                it.copy(
+                    infoMessage = "Test LED cloud indisponible " +
+                        "sans compte Isypower : utilisez le " +
+                        "test local.",
+                )
+            }
+            return
+        }
+        if (_state.value.standalone && !localConfigured &&
+            !_state.value.demo
+        ) {
+            _state.update {
+                it.copy(
+                    infoMessage = "LED indisponibles sans " +
+                        "compte Isypower ni Titan locale " +
+                        "configurée.",
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    sendingControl = true,
+                    ledPendingTargets =
+                        it.ledPendingTargets + (deviceId to target),
+                    errorMessage = null,
+                    errorCode = null,
+                    infoMessage = null,
+                )
+            }
+            try {
+                var waitedMs = 0
+                while (_state.value.refreshing && waitedMs < 35_000) {
+                    kotlinx.coroutines.delay(200)
+                    waitedMs += 200
+                }
+                if (_state.value.demo) {
+                    _state.update {
+                        it.copy(
+                            sendingControl = false,
+                            ledPendingTargets =
+                                it.ledPendingTargets - deviceId,
+                            ledLastCommanded =
+                                it.ledLastCommanded +
+                                    (deviceId to target),
+                            commandOutcomeSeq =
+                                it.commandOutcomeSeq + 1,
+                            commandOutcomeConfirmed = true,
+                            ledDiagnostics =
+                                it.ledDiagnostics + (deviceId to
+                                    TitanLed.diagnostic(
+                                        target,
+                                        "démo, aucun envoi",
+                                        emptyList(), false, false,
+                                    )),
+                            infoMessage = "$label : appliqué en " +
+                                "mode démo (aucun envoi).",
+                        )
+                    }
+                    scheduleEphemeralInfoClear()
+                    return@launch
+                }
+                val config = _state.value.titanConfigs
+                    .firstOrNull { it.deviceId == deviceId }
+                val localAvailable = config != null &&
+                    TitanLed.autoUsesLocal(
+                        config.mode, config.enabled,
+                    )
+                suspend fun sendLocal(): String {
+                    val cfg = config ?: throw IzyException(
+                        null, null,
+                        "Titan locale non configurée.",
+                    )
+                    val mutex = localMutexes.getOrPut(
+                        "titan:" + cfg.deviceId,
+                    ) { Mutex() }
+                    return mutex.withLock {
+                        TitanLocalSync.setLed(cfg, target)
+                    }
+                }
+                suspend fun sendCloud(): String {
+                    val sn = serial ?: throw IzyException(
+                        null, null,
+                        "Numéro de série absent : envoi " +
+                            "cloud LED impossible.",
+                    )
+                    val currentProvider =
+                        provider as? IsypowerProvider
+                            ?: throw IzyException(
+                                null, null,
+                                "Session absente, " +
+                                    "reconnectez-vous.",
+                            )
+                    return "cloud accepté (" +
+                        currentProvider.client
+                            .setBatteryLed(sn, target) + ")"
+                }
+                val routeResponse: String = when (route) {
+                    TitanLedRoute.LOCAL_ONLY -> sendLocal()
+                    TitanLedRoute.CLOUD_ONLY -> sendCloud()
+                    TitanLedRoute.AUTO_LOCAL_FIRST -> {
+                        if (localAvailable) {
+                            try {
+                                sendLocal()
+                            } catch (localError: Throwable) {
+                                if (localError is
+                                    kotlinx.coroutines
+                                        .CancellationException
+                                ) throw localError
+                                if (_state.value.standalone) {
+                                    throw localError
+                                }
+                                // Local indisponible/refusé :
+                                // repli cloud unique, tracé.
+                                val reason = userMessage(
+                                    localError,
+                                ).take(90)
+                                try {
+                                    "local indisponible " +
+                                        "($reason) → repli " +
+                                        sendCloud()
+                                } catch (cloudError: Throwable) {
+                                    if (cloudError is
+                                        kotlinx.coroutines
+                                            .CancellationException
+                                    ) throw cloudError
+                                    throw IzyException(
+                                        null, null,
+                                        "Local : $reason · " +
+                                            "cloud : " +
+                                            userMessage(cloudError),
+                                    )
+                                }
+                            }
+                        } else {
+                            sendCloud()
+                        }
+                    }
+                }
+                _state.update { it.copy(sendingControl = false) }
+                var readBack: TitanLedMode? = null
+                val readings = mutableListOf<String>()
+                if (localAvailable && config != null) {
+                    for (delayMs in listOf(
+                        800L, 1_700L, 3_000L, 5_000L,
+                    )) {
+                        kotlinx.coroutines.delay(delayMs)
+                        val result = fetchTitanOneResult(config)
+                        readBack = result.ledMode
+                        readings += when {
+                            result.error != null ->
+                                "lecture en échec"
+                            readBack == TitanLedMode.ON ->
+                                "allumées"
+                            readBack == TitanLedMode.OFF ->
+                                "éteintes"
+                            else -> "non remonté"
+                        }
+                        if ((target == 1 &&
+                                readBack == TitanLedMode.ON) ||
+                            (target == 0 &&
+                                readBack == TitanLedMode.OFF)
+                        ) break
+                    }
+                }
+                val confirmed = (target == 1 &&
+                    readBack == TitanLedMode.ON) ||
+                    (target == 0 &&
+                        readBack == TitanLedMode.OFF)
+                _state.update {
+                    it.copy(
+                        sendingControl = false,
+                        commandOutcomeSeq =
+                            it.commandOutcomeSeq + 1,
+                        // Éclair seulement si l'état relu
+                        // en local confirme la cible ;
+                        // cloud seul ou propagation non
+                        // lue = retour discret.
+                        commandOutcomeConfirmed = confirmed,
+                        ledPendingTargets =
+                            it.ledPendingTargets - deviceId,
+                        ledLastCommanded =
+                            it.ledLastCommanded + (deviceId to target),
+                        ledDiagnostics =
+                            it.ledDiagnostics + (deviceId to
+                                TitanLed.diagnostic(
+                                    target, routeResponse,
+                                    readings, confirmed,
+                                    localAvailable,
+                                )),
+                        infoMessage = when {
+                            confirmed -> "$label : commande " +
+                                "envoyée, état relu en local."
+                            localAvailable -> "$label : " +
+                                "commande acceptée, état " +
+                                "local pas encore confirmé " +
+                                "(détail en mode Expert)."
+                            else -> "$label : commande " +
+                                "envoyée via le cloud. État " +
+                                "non remonté par le cloud : " +
+                                "configurez le mode local " +
+                                "pour le lire."
+                        },
+                    )
+                }
+                scheduleEphemeralInfoClear()
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) {
+                    throw e
+                }
+                _state.update {
+                    it.copy(
+                        sendingControl = false,
+                        commandOutcomeSeq =
+                            it.commandOutcomeSeq + 1,
+                        commandOutcomeConfirmed = false,
+                        ledPendingTargets =
+                            it.ledPendingTargets - deviceId,
+                        ledDiagnostics =
+                            it.ledDiagnostics + (deviceId to
+                                ("Diagnostic LED : envoi refusé " +
+                                    "ou interrompu · voie " +
+                                    route.label + " · " +
+                                    userMessage(e))),
+                        errorMessage = "$label : ${userMessage(e)}",
+                        errorCode =
+                            (e as? IzyException)?.diagnosticCode,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Limiteur de puissance Deye local (v0.3.77-dev, Expert
+     * seulement côté interface, confirmation résumée avant
+     * appel) : écriture registre 40 bornée 0..100 %, un envoi,
+     * relecture du registre, puis rafraîchissement des sources.
+     * Aucun identifiant dans les messages.
+     */
+    fun setDeyePowerLimit(sourceId: String, percent: Int) {
+        if (_state.value.sendingControl) return
+        val config = _state.value.pvSources
+            .firstOrNull { it.sourceId == sourceId } ?: return
+        if (_state.value.demo) {
+            _state.update {
+                it.copy(
+                    commandOutcomeSeq =
+                        it.commandOutcomeSeq + 1,
+                    commandOutcomeConfirmed = true,
+                    infoMessage = "Limiteur Deye : appliqué en " +
+                        "mode démo (aucun envoi).",
+                )
+            }
+            scheduleEphemeralInfoClear()
+            return
+        }
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    sendingControl = true,
+                    errorMessage = null,
+                    infoMessage = null,
+                )
+            }
+            try {
+                val secrets = store.loadSourceSecrets(sourceId)
+                    ?: emptyMap()
+                val effective = config.copy(
+                    kind = fr.sos82.isycloudbuddy.domain
+                        .PvSourceKind.SOLARMAN_LOCAL,
+                )
+                val provider = PvSourcesSync
+                    .providerFor(effective, secrets)
+                    as? fr.sos82.isycloudbuddy.provider
+                        .solarmanlocal.SolarmanLocalProvider
+                    ?: throw ProviderException.Service(
+                        "Source locale Deye introuvable.",
+                    )
+                val readBack = provider.writeActivePowerLimit(
+                    percent.coerceIn(0, 100),
+                )
+                _state.update {
+                    it.copy(
+                        sendingControl = false,
+                        commandOutcomeSeq =
+                            it.commandOutcomeSeq + 1,
+                        commandOutcomeConfirmed =
+                            kotlin.math.abs(
+                                readBack -
+                                    percent.coerceIn(0, 100),
+                            ) <= 1.0,
+                        infoMessage = "Limiteur Deye : " +
+                            "${readBack.toInt()} % relu sur " +
+                            "l'appareil après envoi.",
+                    )
+                }
+                refreshExternal(force = true)
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _state.update {
+                    it.copy(
+                        sendingControl = false,
+                        commandOutcomeSeq =
+                            it.commandOutcomeSeq + 1,
+                        commandOutcomeConfirmed = false,
+                        errorMessage = "Limiteur Deye : " +
+                            ((e as? ProviderException)?.message
+                                ?: e.message
+                                ?: "envoi impossible."),
                     )
                 }
             }
@@ -1128,6 +1524,337 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ?.takeIf { it.isNotBlank() }
             ?.let { " — $it" } ?: ""
         return "$action : $http$api$msg."
+    }
+
+    private fun updateEvCalendar(
+        deviceId: Long,
+        transform: (EvCalendarState) -> EvCalendarState,
+    ) {
+        _state.update { state ->
+            val current = state.evCalendars[deviceId]
+                ?: EvCalendarState()
+            state.copy(
+                evCalendars = state.evCalendars +
+                    (deviceId to transform(current)),
+            )
+        }
+    }
+
+    private fun evCalendarResultText(
+        action: String,
+        result: IzyClient.EvCalendarResult,
+    ): String {
+        val http = result.httpCode
+            ?.let { "HTTP $it" } ?: "réseau injoignable"
+        val api = result.apiCode
+            ?.let { ", code métier $it" } ?: ""
+        val msg = result.message
+            ?.takeIf { it.isNotBlank() }
+            ?.let { " — $it" } ?: ""
+        return "$action : $http$api$msg."
+    }
+
+    /**
+     * Lecture du planificateur borne (v0.3.84-dev) :
+     * GET getEvCalendarV2/{série} prouvé en réel.
+     * Lecture seule, aucun candidat refusé réessayé.
+     */
+    fun loadEvCalendar(
+        deviceId: Long,
+        serial: String?,
+        force: Boolean = false,
+    ) {
+        val sn = serial ?: run {
+            updateEvCalendar(deviceId) {
+                it.copy(
+                    loading = false,
+                    error = "Numéro de série de la " +
+                        "borne absent : calendrier " +
+                        "illisible.",
+                )
+            }
+            return
+        }
+        if (_state.value.demo ||
+            _state.value.standalone
+        ) return
+        val current = _state.value.evCalendars[deviceId]
+        if (current?.loading == true ||
+            current?.busy == true
+        ) return
+        if (!force && current?.calendar != null) return
+        updateEvCalendar(deviceId) {
+            it.copy(loading = true, error = null)
+        }
+        viewModelScope.launch {
+            val provider = provider as? IsypowerProvider
+            if (provider == null) {
+                updateEvCalendar(deviceId) {
+                    it.copy(
+                        loading = false,
+                        error = "Session absente, " +
+                            "reconnectez-vous.",
+                    )
+                }
+                return@launch
+            }
+            val result = provider.client
+                .fetchEvCalendar(sn)
+            updateEvCalendar(deviceId) { state ->
+                if (result.accepted &&
+                    result.calendar != null
+                ) {
+                    state.copy(
+                        calendar = result.calendar,
+                        loading = false,
+                        error = null,
+                        readAtMs =
+                            System.currentTimeMillis(),
+                        lastResult = evCalendarResultText(
+                            "Lecture du calendrier",
+                            result,
+                        ),
+                    )
+                } else {
+                    state.copy(
+                        loading = false,
+                        error = "Lecture du calendrier " +
+                            "impossible : " +
+                            evCalendarResultText(
+                                "getEvCalendarV2",
+                                result,
+                            ),
+                        lastResult = evCalendarResultText(
+                            "Lecture du calendrier",
+                            result,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Test Expert saveEvCalendar (v0.3.84-dev) :
+     * relecture, réécriture à l'identique en un seul
+     * envoi, relecture et comparaison canonique.
+     * Aucun réessai automatique, résultat conservé
+     * sous le bouton du candidat.
+     */
+    fun testEvCalendarWrite(
+        candidate:
+            fr.sos82.isycloudbuddy.domain
+                .EvCalendarWriteCandidate,
+        deviceId: Long,
+        serial: String?,
+    ) {
+        val sn = serial ?: return
+        if (_state.value.demo ||
+            _state.value.standalone
+        ) return
+        val current = _state.value.evCalendars[deviceId]
+        if (current?.busy == true ||
+            current?.loading == true
+        ) return
+        updateEvCalendar(deviceId) {
+            it.copy(busy = true, error = null)
+        }
+        viewModelScope.launch {
+            val provider = provider as? IsypowerProvider
+            fun finish(text: String, error: String? = null) {
+                updateEvCalendar(deviceId) { state ->
+                    state.copy(
+                        busy = false,
+                        error = error,
+                        lastResult = text,
+                        writeResults =
+                            state.writeResults +
+                                (candidate.name to text),
+                    )
+                }
+            }
+            if (provider == null) {
+                finish(
+                    "Session absente, reconnectez-vous.",
+                    "Session absente, reconnectez-vous.",
+                )
+                return@launch
+            }
+            val before = provider.client.fetchEvCalendar(sn)
+            val beforeCalendar = before.calendar
+            if (!before.accepted ||
+                beforeCalendar == null
+            ) {
+                val text = "Test interrompu avant " +
+                    "écriture : " +
+                    evCalendarResultText(
+                        "relecture initiale", before,
+                    )
+                finish(text, text)
+                return@launch
+            }
+            val write = provider.client
+                .saveEvCalendarIdentical(
+                    sn, candidate, beforeCalendar,
+                )
+            val after = provider.client.fetchEvCalendar(sn)
+            val afterCalendar = after.calendar
+            val comparison = when {
+                afterCalendar == null ->
+                    "relecture après envoi illisible : " +
+                        evCalendarResultText(
+                            "getEvCalendarV2", after,
+                        )
+                afterCalendar.canonical ==
+                    beforeCalendar.canonical ->
+                    "calendrier relu identique à " +
+                        "la lecture initiale"
+                else ->
+                    "calendrier relu différent de " +
+                        "la lecture initiale"
+            }
+            if (afterCalendar != null) {
+                updateEvCalendar(deviceId) {
+                    it.copy(
+                        calendar = afterCalendar,
+                        readAtMs =
+                            System.currentTimeMillis(),
+                    )
+                }
+            }
+            val text = evCalendarResultText(
+                candidate.label, write,
+            ) + " Comparaison : $comparison."
+            finish(
+                text,
+                if (write.accepted &&
+                    afterCalendar?.canonical ==
+                    beforeCalendar.canonical
+                ) {
+                    null
+                } else {
+                    text
+                },
+            )
+        }
+    }
+
+    /**
+     * Gestion complète du planificateur borne
+     * (v0.3.85-dev) : relecture fraîche, construction
+     * du corps data sur cette lecture (autres
+     * programmes et champs inconnus préservés), un
+     * seul POST saveEvCalendar/{série} prouvé, puis
+     * relecture et comparaison au résultat attendu.
+     * Aucun réessai automatique ; refus ou écart dit
+     * honnêtement, jamais de faux succès.
+     */
+    fun applyEvCalendarAction(
+        action: fr.sos82.isycloudbuddy.domain
+            .EvCalendarAction,
+        deviceId: Long,
+        serial: String?,
+    ) {
+        val sn = serial ?: return
+        if (_state.value.demo ||
+            _state.value.standalone
+        ) return
+        val current = _state.value.evCalendars[deviceId]
+        if (current?.busy == true ||
+            current?.loading == true
+        ) return
+        updateEvCalendar(deviceId) {
+            it.copy(busy = true, error = null)
+        }
+        viewModelScope.launch {
+            val provider = provider as? IsypowerProvider
+            fun finish(text: String, error: String? = null) {
+                updateEvCalendar(deviceId) { state ->
+                    state.copy(
+                        busy = false,
+                        error = error,
+                        lastResult = text,
+                    )
+                }
+            }
+            if (provider == null) {
+                finish(
+                    "Session absente, reconnectez-vous.",
+                    "Session absente, reconnectez-vous.",
+                )
+                return@launch
+            }
+            val before = provider.client.fetchEvCalendar(sn)
+            val beforeCalendar = before.calendar
+            if (!before.accepted ||
+                beforeCalendar == null
+            ) {
+                val text = "Action interrompue avant " +
+                    "envoi : " +
+                    evCalendarResultText(
+                        "relecture initiale", before,
+                    )
+                finish(text, text)
+                return@launch
+            }
+            val body = fr.sos82.isycloudbuddy.domain
+                .EvCalendar.applyAction(
+                    beforeCalendar, action,
+                )
+            if (body == null) {
+                val text = "Action interrompue avant " +
+                    "envoi : le programme visé " +
+                    "n'existe plus dans le " +
+                    "calendrier relu. Relisez la " +
+                    "liste puis réessayez."
+                updateEvCalendar(deviceId) {
+                    it.copy(
+                        calendar = beforeCalendar,
+                        readAtMs =
+                            System.currentTimeMillis(),
+                    )
+                }
+                finish(text, text)
+                return@launch
+            }
+            val write = provider.client
+                .saveEvCalendar(sn, body)
+            val after = provider.client.fetchEvCalendar(sn)
+            val afterCalendar = after.calendar
+            if (afterCalendar != null) {
+                updateEvCalendar(deviceId) {
+                    it.copy(
+                        calendar = afterCalendar,
+                        readAtMs =
+                            System.currentTimeMillis(),
+                    )
+                }
+            }
+            val confirmed = write.accepted &&
+                afterCalendar != null &&
+                fr.sos82.isycloudbuddy.domain
+                    .EvCalendar.matchesExpected(
+                        body, afterCalendar,
+                    )
+            val comparison = when {
+                afterCalendar == null ->
+                    "relecture après envoi illisible : " +
+                        evCalendarResultText(
+                            "getEvCalendarV2", after,
+                        )
+                confirmed ->
+                    "calendrier relu conforme au " +
+                        "résultat attendu"
+                else ->
+                    "calendrier relu différent du " +
+                        "résultat attendu, vérifiez " +
+                        "la liste ci-dessus"
+            }
+            val text = evCalendarResultText(
+                "saveEvCalendar", write,
+            ) + " Comparaison : $comparison."
+            finish(text, if (confirmed) null else text)
+        }
     }
 
     /** Lit les programmes d'une batterie (si pas déjà lus). */
@@ -1597,6 +2324,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setTranslucentBars(enabled: Boolean) {
         saveUserSettings(
             _state.value.settings.copy(translucentBars = enabled),
+        )
+    }
+
+    /** Style verre partout (v0.3.75-dev) : option
+     *  persistée, éteinte par défaut, aperçu immédiat. */
+    fun setGlassStyle(enabled: Boolean) {
+        saveUserSettings(
+            _state.value.settings.copy(glassStyle = enabled),
+        )
+    }
+
+    /** Barre du bas flottante verre (v0.3.75-dev) : option
+     *  séparée, persistée, éteinte par défaut. */
+    fun setFloatingBar(enabled: Boolean) {
+        saveUserSettings(
+            _state.value.settings.copy(floatingBar = enabled),
         )
     }
 
@@ -2851,7 +3594,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun fetchTitanOne(
         config: TitanLocalConfig,
-    ): Boolean {
+    ): Boolean = fetchTitanOneResult(config).error == null
+
+    /** Lecture locale ciblée, résultat brut pour diagnostic LED. */
+    private suspend fun fetchTitanOneResult(
+        config: TitanLocalConfig,
+    ): TitanLocalData {
         val mutex = localMutexes.getOrPut("titan:" + config.deviceId) {
             Mutex()
         }
@@ -2863,7 +3611,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             republish()
-            result.error == null
+            result
         }
     }
 
@@ -3153,13 +3901,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             try {
-                if (config.kind == PvSourceKind.HOYMILES_WIFI) {
-                    throw ProviderException.Service(
-                        "Connecteur à venir pour ce matériel : le DTU " +
-                            "WiFi officiel Hoymiles parle un protocole " +
-                            "TCP propriétaire, différent d'OpenDTU.",
-                    )
-                }
                 val probe = PvSourcesSync.probeSolarmanLocal(config, secrets)
                 if (probe != null) {
                     val diagnostic = SolarmanLocalProtocol.diagnosticText(
@@ -3299,12 +4040,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pvBusy = false,
                         pvMessage = data?.error?.let { error ->
                             "Source enregistrée, mais lecture en échec : $error"
-                        } ?: "Source « ${effectiveConfig.label} » enregistrée " +
-                            "(profil " +
-                            SolarmanLocalProtocol.profileLabel(
-                                effectiveConfig.profile,
-                            ) + "). " +
-                            "Rôle actuel : ${effectiveConfig.roleMode.label}.",
+                        } ?: "Source « ${effectiveConfig.label} » enregistrée" +
+                            if (effectiveConfig.isDeye) {
+                                " (profil " +
+                                    SolarmanLocalProtocol.profileLabel(
+                                        effectiveConfig.profile,
+                                    ) + ")"
+                            } else {
+                                ""
+                            } +
+                            ". Rôle actuel : " +
+                            "${effectiveConfig.roleMode.label}.",
                     )
                 }
                 onSaved()
@@ -3911,6 +4657,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearMessages() {
         _state.update { it.copy(errorMessage = null, errorCode = null, infoMessage = null) }
+    }
+
+    private var ephemeralInfoJob: Job? = null
+
+    /**
+     * Message de résultat de commande éphémère
+     * (v0.3.79-dev) : « commande envoyée, état relu en
+     * local » et équivalents s'effacent tout seuls après
+     * quelques secondes, jamais persistants au-dessus du
+     * panneau. Un message plus récent n'est pas effacé.
+     * Les erreurs, elles, restent jusqu'à lecture.
+     */
+    private fun scheduleEphemeralInfoClear() {
+        val shown = _state.value.infoMessage ?: return
+        ephemeralInfoJob?.cancel()
+        ephemeralInfoJob = viewModelScope.launch {
+            delay(
+                fr.sos82.isycloudbuddy.domain.CommandWait
+                    .INFO_MESSAGE_MS,
+            )
+            _state.update { current ->
+                if (fr.sos82.isycloudbuddy.domain.CommandWait
+                        .shouldClearInfo(
+                            current.infoMessage, shown,
+                        )
+                ) {
+                    current.copy(infoMessage = null)
+                } else {
+                    current
+                }
+            }
+        }
     }
 
     /** Diagnostic minimal et ciblé, copié uniquement sur action explicite. */

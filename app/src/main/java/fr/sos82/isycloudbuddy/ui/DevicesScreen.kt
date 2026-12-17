@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.SolarPower
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,12 +62,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.sos82.isycloudbuddy.domain.DetectedKind
+import fr.sos82.isycloudbuddy.domain.DeviceAlertLevel
+import fr.sos82.isycloudbuddy.domain.PvSimpleState
+import fr.sos82.isycloudbuddy.domain.deviceAlertLevel
+import fr.sos82.isycloudbuddy.domain.lastReadingLabel
+import fr.sos82.isycloudbuddy.domain.pvSimpleAlertLevel
+import fr.sos82.isycloudbuddy.domain.pvSimpleAlertSubtitle
+import fr.sos82.isycloudbuddy.domain.pvSimpleState
+import fr.sos82.isycloudbuddy.domain.wifiRssiLabel
 import fr.sos82.isycloudbuddy.domain.Device
 import fr.sos82.isycloudbuddy.domain.MicroInverterDetail
 import fr.sos82.isycloudbuddy.domain.PvCadence
 import fr.sos82.isycloudbuddy.domain.PvConnectorData
 import fr.sos82.isycloudbuddy.domain.PvSourceConfig
 import fr.sos82.isycloudbuddy.domain.PvSourceKind
+import fr.sos82.isycloudbuddy.domain.PvTransportMode
 import fr.sos82.isycloudbuddy.domain.MeterSourceKind
 import fr.sos82.isycloudbuddy.domain.inverterAliasKey
 import fr.sos82.isycloudbuddy.domain.Snapshot
@@ -116,7 +129,7 @@ fun DevicesScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(
-                start = 16.dp, end = 16.dp,
+                start = PAGE_SIDE_MARGIN_DP, end = PAGE_SIDE_MARGIN_DP,
                 top = 10.dp + barInsets.top,
                 bottom = 10.dp + barInsets.bottom,
             ),
@@ -138,7 +151,11 @@ fun DevicesScreen(
                         renameTarget = "device:${selected.deviceId}" to selected.name
                     },
                 )
-                DeviceCard(selected, expert = state.settings.expertMode)
+                DeviceCard(
+                    selected,
+                    expert = state.settings.expertMode,
+                    evsePriority = station.evsePriority,
+                )
                 if (selected.isBattery ||
                     selected.typeCode.equals("vm", true)
                 ) {
@@ -162,12 +179,9 @@ fun DevicesScreen(
                     }
                 }
                 when {
-                    state.standalone -> Text(
-                        "Sans compte Isypower : lecture seule, " +
-                            "aucun contrôle envoyé à cet appareil.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IsyColors.TextSecondary,
-                    )
+                    // LED locale possible sans compte
+                    // (v0.3.78-dev) : BatteryControls ne
+                    // propose alors que la LED.
                     selected.isBattery -> BatteryControls(
                         device = selected,
                         hasMeterDevice = station.devices.any { it.isMeter },
@@ -176,6 +190,37 @@ fun DevicesScreen(
                         ledMode = state.titanData.firstOrNull {
                             it.deviceId == selected.deviceId
                         }?.ledMode,
+                        ledPendingTarget =
+                            state.ledPendingTargets[selected.deviceId],
+                        ledLastCommanded =
+                            state.ledLastCommanded[selected.deviceId],
+                        ledLocalAvailable = state.titanConfigs.any {
+                            it.deviceId == selected.deviceId &&
+                                fr.sos82.isycloudbuddy.domain
+                                    .TitanCadence.isLocal(it)
+                        },
+                        expert = state.settings.expertMode,
+                        ledDiagnostic =
+                            state.ledDiagnostics[selected.deviceId],
+                        ledStandalone = state.standalone,
+                        onLedToggle = {
+                            label, deviceId, target,
+                            serial, route ->
+                            vm.performLedControl(
+                                label, deviceId, target,
+                                serial, route,
+                            )
+                        },
+                        commandOutcomeSeq =
+                            state.commandOutcomeSeq,
+                        commandOutcomeConfirmed =
+                            state.commandOutcomeConfirmed,
+                    )
+                    state.standalone -> Text(
+                        "Sans compte Isypower : lecture seule, " +
+                            "aucun contrôle envoyé à cet appareil.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IsyColors.TextSecondary,
                     )
                     selected.isMeter -> MeterControls(selected, busy, host.request)
                     selected.isEvse -> BentoCard(
@@ -293,7 +338,7 @@ fun DevicesScreen(
                 station.devices.forEach { device ->
                     // Borne : ligne compacte vers son module dédié
                     // (v0.3.13), plus de réglages mélangés ici.
-                    CompactDeviceRow(device) {
+                    CompactDeviceRow(device, expert = state.settings.expertMode) {
                         if (device.isEvse) onOpenEvse()
                         else selectedDeviceId = device.deviceId
                     }
@@ -306,6 +351,7 @@ fun DevicesScreen(
                         it.sourceId == config.sourceId
                     }
                     PvSourceGroup(
+                        vm = vm,
                         config = config,
                         data = data,
                         nowMs = state.nowMs,
@@ -327,17 +373,41 @@ fun DevicesScreen(
                             )
                         },
                         title = config.label,
-                        subtitle = config.kind.label + " · " +
-                            (data?.transportUsed ?: "Local") +
-                            if (state.gridMeterChoice == config.choice) {
-                                " · fait foi"
-                            } else {
-                                ""
-                            } +
-                            (data?.error?.let { " · échec" } ?: ""),
+                        subtitle = if (state.settings.expertMode) {
+                            config.kind.label + " · " +
+                                (data?.transportUsed ?: "Local") +
+                                if (state.gridMeterChoice == config.choice) {
+                                    " · fait foi"
+                                } else {
+                                    ""
+                                } +
+                                (data?.error?.let { " · échec" } ?: "")
+                        } else if (data?.error != null) {
+                            config.kind.label + " · Hors ligne"
+                        } else {
+                            config.kind.label +
+                                if (state.gridMeterChoice == config.choice) {
+                                    " · fait foi"
+                                } else {
+                                    ""
+                                }
+                        },
                         metric = formatPowerAbsW(data?.gridPowerW),
                         online = data?.let { it.error == null },
+                        alertLevel = if (data?.error != null) {
+                            DeviceAlertLevel.ERROR
+                        } else {
+                            DeviceAlertLevel.NONE
+                        },
+                        titleIcon = Icons.Filled.ElectricMeter,
                         onClick = null,
+                    )
+                    DeleteSourceSection(
+                        label = config.label,
+                        kindLabel = config.kind.label,
+                        onDelete = {
+                            vm.deleteMeterSource(config.sourceId)
+                        },
                     )
                 }
                 // Routeur F1ATB local (v0.3.30) : ligne vers son
@@ -353,17 +423,29 @@ fun DevicesScreen(
                             )
                         },
                         title = config.label,
-                        subtitle = "Routeur F1ATB · local" +
-                            (config.placement
-                                ?.takeIf { it.isNotBlank() }
-                                ?.let { " · $it" } ?: "") +
-                            if (data?.connected == true) {
-                                ""
-                            } else {
-                                " · hors ligne"
-                            },
+                        subtitle = if (state.settings.expertMode) {
+                            "Routeur F1ATB · local" +
+                                (config.placement
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { " · $it" } ?: "") +
+                                if (data?.connected == true) {
+                                    ""
+                                } else {
+                                    " · hors ligne"
+                                }
+                        } else if (data?.connected == true) {
+                            "Routeur F1ATB"
+                        } else {
+                            "Routeur F1ATB · Hors ligne"
+                        },
                         metric = formatPowerAbsW(data?.routedPowerW),
                         online = data?.connected,
+                        alertLevel = if (data?.connected == true) {
+                            DeviceAlertLevel.NONE
+                        } else {
+                            DeviceAlertLevel.ERROR
+                        },
+                        titleIcon = Icons.Filled.Home,
                         onClick = onOpenRouter,
                     )
                 }
@@ -374,6 +456,7 @@ fun DevicesScreen(
                     vm = vm,
                     station = station,
                     standalone = state.standalone,
+                    expert = state.settings.expertMode,
                 )
                 Text(
                     "Touchez un appareil pour son détail et ses contrôles. " +
@@ -485,14 +568,30 @@ private fun CompactRow(
     metric: String,
     online: Boolean?,
     onClick: (() -> Unit)?,
+    alertLevel: DeviceAlertLevel = DeviceAlertLevel.NONE,
+    wifiRssiDbm: Double? = null,
+    titleIcon: ImageVector? = null,
 ) {
+    // Petit module teinté quand l'appareil est en alerte
+    // (v0.3.76-dev) : rouge hors ligne, orange vigilance.
+    val alertColor = when (alertLevel) {
+        DeviceAlertLevel.ERROR -> IsyColors.Error
+        DeviceAlertLevel.WARNING -> IsyColors.Warning
+        DeviceAlertLevel.NONE -> null
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .heightIn(min = 64.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(IsyColors.Surface)
-            .border(1.dp, IsyColors.Border, RoundedCornerShape(16.dp))
+            .background(
+                alertColor?.copy(alpha = 0.14f) ?: IsyColors.Surface,
+            )
+            .border(
+                1.dp,
+                alertColor?.copy(alpha = 0.65f) ?: IsyColors.Border,
+                RoundedCornerShape(16.dp),
+            )
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -500,28 +599,69 @@ private fun CompactRow(
         art()
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                color = IsyColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (titleIcon != null) {
+                    Icon(
+                        titleIcon,
+                        contentDescription = null,
+                        tint = alertColor ?: IsyColors.Accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = IsyColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (alertColor != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = "Appareil en alerte",
+                        tint = alertColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = IsyColors.TextSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (online != null) {
-            Icon(
-                if (online) Icons.Filled.Wifi else Icons.Filled.WifiOff,
-                contentDescription = if (online) "En ligne" else "Hors ligne",
-                tint = if (online) IsyColors.AccentGreen else IsyColors.Error,
-                modifier = Modifier.size(17.dp),
-            )
+            // Icône Wi-Fi avec sa valeur RSSI quand le cloud la
+            // remonte (v0.3.76-dev), jamais inventée sinon.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    if (online) Icons.Filled.Wifi else Icons.Filled.WifiOff,
+                    contentDescription = if (online) {
+                        "En ligne"
+                    } else {
+                        "Hors ligne"
+                    },
+                    tint = if (online) {
+                        IsyColors.AccentGreen
+                    } else {
+                        IsyColors.Error
+                    },
+                    modifier = Modifier.size(17.dp),
+                )
+                wifiRssiLabel(wifiRssiDbm)?.let { rssi ->
+                    Text(
+                        rssi,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IsyColors.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
             Spacer(Modifier.width(8.dp))
         }
         Text(
@@ -543,7 +683,11 @@ private fun CompactRow(
 }
 
 @Composable
-private fun CompactDeviceRow(device: Device, onClick: () -> Unit) {
+private fun CompactDeviceRow(
+    device: Device,
+    expert: Boolean,
+    onClick: () -> Unit,
+) {
     val soc = device.battery?.socPercent ?: device.socAveragePercent
     val metric = when {
         device.isBattery -> formatPercent(soc)
@@ -558,20 +702,36 @@ private fun CompactDeviceRow(device: Device, onClick: () -> Unit) {
             null -> "—"
         }
     }
-    val subtitle = listOfNotNull(
-        device.typeName,
-        when {
-            device.isBattery && soc != null -> "SOC ${formatPercent(soc)}"
-            device.isEvse -> evseModeLabel(device.evseCmd?.controlMode)
-            device.softwareVersion != null -> "Firmware v${device.softwareVersion}"
-            else -> null
-        },
-        when (device.upgradeAvailable) {
-            true -> "mise à jour disponible"
-            false -> "à jour"
-            null -> null
-        },
-    ).joinToString(" · ")
+    val subtitle = if (expert) {
+        listOfNotNull(
+            device.typeName,
+            when {
+                device.isBattery && soc != null ->
+                    "SOC ${formatPercent(soc)}"
+                device.isEvse -> evseModeLabel(device.evseCmd?.controlMode)
+                device.softwareVersion != null ->
+                    "Firmware v${device.softwareVersion}"
+                else -> null
+            },
+            when (device.upgradeAvailable) {
+                true -> "mise à jour disponible"
+                false -> "à jour"
+                null -> null
+            },
+        ).joinToString(" · ")
+    } else {
+        // Simple (v0.3.76-dev) : type et alerte seulement,
+        // la métrique porte déjà SOC ou puissance.
+        listOfNotNull(
+            device.typeName,
+            when {
+                device.onlineState == 0 -> "Hors ligne"
+                device.upgradeAvailable == true ->
+                    "Mise à jour disponible"
+                else -> null
+            },
+        ).joinToString(" · ")
+    }
     CompactRow(
         art = {
             DeviceArt(
@@ -590,18 +750,63 @@ private fun CompactDeviceRow(device: Device, onClick: () -> Unit) {
             else -> null
         },
         onClick = onClick,
+        alertLevel = deviceAlertLevel(
+            device.onlineState, device.upgradeAvailable,
+        ),
+        wifiRssiDbm = device.wifiRssiDbm,
+        titleIcon = deviceIcon(device),
     )
 }
 
 /** Groupe d'une source externe : en-tête d'état + micro-onduleurs. */
 @Composable
 private fun PvSourceGroup(
+    vm: MainViewModel,
     config: PvSourceConfig,
     data: PvConnectorData?,
     onInverter: (MicroInverterDetail) -> Unit,
     nowMs: Long = System.currentTimeMillis(),
     expert: Boolean = false,
 ) {
+    val simpleState = pvSimpleState(
+        enabled = config.enabled,
+        hasData = data != null,
+        error = data?.error,
+        inverterCount = data?.inverters?.size ?: 0,
+    )
+    if (!expert && simpleState != PvSimpleState.OK) {
+        // Simple (v0.3.76-dev) : un appareil en échec ou sans
+        // mesure tient en une ligne compacte teintée, comme
+        // les autres, état hors ligne et dernière lecture
+        // connus dits sans inventer de valeur.
+        CompactRow(
+            art = {
+                DeviceArt(
+                    kind = DeviceArtKind.MICRO_INVERTER,
+                    modifier = Modifier.size(52.dp, 40.dp),
+                    online = false,
+                )
+            },
+            title = config.label,
+            subtitle = pvSimpleAlertSubtitle(
+                kindLabel = config.kind.label.substringBefore(" —"),
+                state = simpleState,
+                fetchedAtMs = data?.fetchedAtMs ?: 0L,
+                clockText = formatClockMs(data?.fetchedAtMs ?: 0L),
+            ),
+            metric = "—",
+            online = false,
+            onClick = null,
+            alertLevel = pvSimpleAlertLevel(simpleState),
+            titleIcon = Icons.Filled.SolarPower,
+        )
+        DeleteSourceSection(
+            label = config.label,
+            kindLabel = config.kind.label,
+            onDelete = { vm.deletePvSource(config.sourceId) },
+        )
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = 6.dp),
@@ -645,23 +850,28 @@ private fun PvSourceGroup(
             maxLines = 1,
         )
     }
-    if (config.enabled && data != null) {
+    if (expert && config.enabled && data != null) {
         FreshnessText(
             fetchedAtMs = data.fetchedAtMs,
             nowMs = nowMs,
             expectedMs = PvCadence.intervalMs(config) ?: 300_000L,
-            cadenceLabel = if (expert) PvCadence.label(config) else null,
+            cadenceLabel = PvCadence.label(config),
         )
     }
     when {
         !config.enabled -> Text(
-            "Source inactive : réactivez-la dans son détail ou les Réglages.",
+            "Source inactive : réactivez-la dans les Réglages, ou supprimez-la ci-dessous.",
             style = MaterialTheme.typography.bodySmall,
             color = IsyColors.TextSecondary,
         )
         data?.error != null -> Text(
             "Lecture en échec : ${data.error} Les totaux retombent " +
-                "sur Isypower pour cette source.",
+                "sur Isypower pour cette source. " +
+                "Dernière lecture : " +
+                lastReadingLabel(
+                    data.fetchedAtMs,
+                    formatClockMs(data.fetchedAtMs),
+                ) + ".",
             style = MaterialTheme.typography.bodySmall,
             color = IsyColors.Warning,
         )
@@ -671,6 +881,7 @@ private fun PvSourceGroup(
             color = IsyColors.TextSecondary,
         )
         else -> data.inverters.forEach { inverter ->
+            val offline = inverter.online == false
             CompactRow(
                 art = {
                     DeviceArt(
@@ -680,21 +891,49 @@ private fun PvSourceGroup(
                     )
                 },
                 title = inverter.name,
-                subtitle = listOfNotNull(
-                    inverter.model,
-                    inverter.nominalPowerW?.let {
-                        "nominale ${formatPowerAbsW(it)}"
-                    },
-                    "jour ${formatEnergyKwh(inverter.yieldDayKwh)}",
-                    config.placementDisplay,
-                    config.roleMode.labelFor(config.placementDisplay),
-                ).joinToString(" · "),
+                subtitle = if (expert) {
+                    listOfNotNull(
+                        inverter.model,
+                        inverter.nominalPowerW?.let {
+                            "nominale ${formatPowerAbsW(it)}"
+                        },
+                        "jour ${formatEnergyKwh(inverter.yieldDayKwh)}",
+                        config.placementDisplay,
+                        config.roleMode.labelFor(config.placementDisplay),
+                    ).joinToString(" · ")
+                } else if (offline) {
+                    // Deye hors ligne (v0.3.76-dev) : état et
+                    // dernière lecture connus, rien d'inventé.
+                    "Hors ligne · " + lastReadingLabel(
+                        data.fetchedAtMs,
+                        formatClockMs(data.fetchedAtMs),
+                    )
+                } else {
+                    listOfNotNull(
+                        config.placementDisplay,
+                        "jour ${formatEnergyKwh(inverter.yieldDayKwh)}",
+                    ).joinToString(" · ")
+                },
                 metric = formatPowerAbsW(inverter.powerW),
                 online = inverter.online,
                 onClick = { onInverter(inverter) },
+                alertLevel = if (offline) {
+                    DeviceAlertLevel.ERROR
+                } else {
+                    DeviceAlertLevel.NONE
+                },
+                titleIcon = Icons.Filled.SolarPower,
             )
         }
     }
+    // Suppression accessible depuis Appareils même si la
+    // source est en échec, inactive ou sans onduleur
+    // remonté (v0.3.74-dev), derrière confirmation.
+    DeleteSourceSection(
+        label = config.label,
+        kindLabel = config.kind.label,
+        onDelete = { vm.deletePvSource(config.sourceId) },
+    )
 }
 
 /** Détail d'un micro-onduleur externe + gestion de sa source. */
@@ -763,13 +1002,31 @@ private fun PvInverterDetail(
                 null
             },
         )
+        if (inverter.online == false) {
+            SensorRow(
+                "Dernière lecture",
+                if (data.fetchedAtMs > 0L) {
+                    formatClockMs(data.fetchedAtMs, withSeconds = true)
+                } else {
+                    "aucune lecture connue"
+                },
+            )
+            Text(
+                "Hors ligne : aucune mesure actuelle. " +
+                    "Les valeurs ci-dessous sont celles de la " +
+                    "dernière lecture connue ; sans lecture " +
+                    "connue, rien n'est inventé.",
+                style = MaterialTheme.typography.bodySmall,
+                color = IsyColors.Warning,
+            )
+        }
         SensorRow("Énergie du jour", formatEnergyKwh(inverter.yieldDayKwh))
-        inverter.nominalPowerW?.let {
+        if (!expert) inverter.nominalPowerW?.let {
             SensorRow("Puissance nominale", formatPowerAbsW(it))
         }
         // Limite de bridage éventuelle : distincte de la nominale
         // (un 2000 W limité à 50 % produit au plus 1000 W).
-        if (inverter.limitRelativePercent != null &&
+        if (!expert && inverter.limitRelativePercent != null &&
             inverter.limitRelativePercent < 100.0
         ) {
             SensorRow(
@@ -778,29 +1035,46 @@ private fun PvInverterDetail(
                     " (${formatDecimalFr(inverter.limitRelativePercent, 0)} %)",
             )
         }
-        if (expert) inverter.declaredPanelsWp?.let {
-            SensorRow(
-                "Panneaux déclarés",
-                "${formatDecimalFr(it, 0)} Wp",
-            )
-        }
         if (expert) {
-            SensorRow("Énergie totale", formatEnergyKwh(inverter.yieldTotalKwh))
-            inverter.temperatureC?.let { SensorRow("Température", formatTempC(it)) }
-            inverter.serial?.let { SensorRow("Numéro de série", maskSerial(it)) }
-        }
-        if (expert) inverter.panels.forEach { panel ->
-            SensorRow("Panneau ${panel.name}", formatPowerAbsW(panel.powerW))
-            Text(
-                "Jour ${formatEnergyKwh(panel.yieldDayKwh)}" +
-                    " · total ${formatEnergyKwh(panel.yieldTotalKwh)}" +
-                    listOfNotNull(
-                        panel.voltageV?.let { " · ${formatDecimalFr(it, 1)} V" },
-                        panel.currentA?.let { " · ${formatDecimalFr(it, 2)} A" },
-                    ).joinToString(""),
-                style = MaterialTheme.typography.bodySmall,
-                color = IsyColors.TextSecondary,
-            )
+            // Tout ce qui est lu, panneaux distincts ; absent =
+            // aucune mention (v0.3.77-dev).
+            inverter.yieldTotalKwh?.let {
+                SensorRow("Énergie totale", formatEnergyKwh(it))
+            }
+            inverter.temperatureC?.let {
+                SensorRow("Température", formatTempC(it))
+            }
+            ExpertInverterRows(inverter)
+            inverter.serial?.let {
+                SensorRow("Numéro de série", maskSerial(it))
+            }
+            inverter.panels.forEach { panel ->
+                Spacer(Modifier.height(6.dp))
+                ExpertPanelCard(panel)
+            }
+            // Commande limiteur : Deye local profil deye_micro
+            // uniquement, Expert seulement, confirmation résumée.
+            val config = state.pvSources
+                .firstOrNull { it.sourceId == data.sourceId }
+            if (config != null && config.isDeye &&
+                config.effectiveTransport != PvTransportMode.CLOUD &&
+                (config.profile == null ||
+                    config.profile == "deye_micro") &&
+                !config.host.isNullOrBlank()
+            ) {
+                DeyeLimitControl(
+                    currentPercent = inverter.limitRelativePercent,
+                    nominalW = inverter.nominalPowerW,
+                    sending = state.sendingControl,
+                    commandOutcomeSeq =
+                        state.commandOutcomeSeq,
+                    commandOutcomeConfirmed =
+                        state.commandOutcomeConfirmed,
+                    onApply = { percent ->
+                        vm.setDeyePowerLimit(data.sourceId, percent)
+                    },
+                )
+            }
         }
     }
     // Gestion de la source (rôle, activation, suppression) : même
@@ -880,6 +1154,8 @@ private fun AddDeviceWindow(
                     DetectedKind.ENPHASE ->
                         addingKind = PvSourceKind.ENPHASE_LOCAL
                     DetectedKind.F1ATB -> addingRouter = true
+                    DetectedKind.HOYMILES_WIFI ->
+                        addingKind = PvSourceKind.HOYMILES_WIFI
                 }
             },
         )
@@ -969,24 +1245,14 @@ private fun AddDeviceWindow(
             onClick = { addingKind = PvSourceKind.OPENDTU },
         )
         AddTypeRow(
-            icon = Icons.Filled.SolarPower,
-            color = IsyColors.TextSecondary,
-            title = "Hoymiles WiFi officiel — à venir",
-            subtitle = "DTU WiFi officiel (HMS-W, DTU-Pro/WLite) : " +
-                "protocole TCP propriétaire, connecteur à venir. " +
-                "OpenDTU ne parle pas à ces modèles.",
-            onClick = {
-                comingSoon = if (comingSoon == "hoymiles-wifi") null else "hoymiles-wifi"
-            },
+            icon = Icons.Filled.Wifi,
+            color = IsyColors.AccentGreen,
+            title = "Hoymiles WiFi officiel — HMS-W / DTU-WLite (local)",
+            subtitle = "WiFi intégré au micro-onduleur ou DTU-WLite " +
+                "en radio : adresse locale, port 10081, sans login, " +
+                "lecture seule, relecture ~60 s. Différent d'OpenDTU.",
+            onClick = { addingKind = PvSourceKind.HOYMILES_WIFI },
         )
-        if (comingSoon == "hoymiles-wifi") {
-            ComingSoonNote(
-                "À venir : ce matériel parle un protocole TCP " +
-                    "propriétaire, différent d'OpenDTU. Aucune " +
-                    "connexion n'est proposée tant que le connecteur " +
-                    "n'est pas vérifié sur matériel réel.",
-            )
-        }
         AddTypeRow(
             icon = Icons.Filled.ElectricMeter,
             color = IsyColors.Accent,
@@ -1135,6 +1401,41 @@ private fun AddDeviceWindow(
                     "déjà en local. Aucune connexion locale " +
                     "n'est proposée tant qu'elle n'est pas " +
                     "vérifiée sur matériel réel.",
+            )
+        }
+        AddTypeRow(
+            icon = Icons.Filled.ElectricMeter,
+            color = IsyColors.TextSecondary,
+            title = "Compteurs Indevolt SMD1 / SMD3 — à venir",
+            subtitle = "Compteurs liés à une Titan ou une " +
+                "batterie Indevolt : non intégrés pour le " +
+                "moment, limites à l'appui ci-dessous.",
+            onClick = {
+                comingSoon = if (comingSoon == "indevolt-smd") {
+                    null
+                } else {
+                    "indevolt-smd"
+                }
+            },
+        )
+        if (comingSoon == "indevolt-smd") {
+            ComingSoonNote(
+                "À venir plus tard, sans intégration pour " +
+                    "le moment : les SMD1 (monophasé) et SMD3 " +
+                    "(triphasé) ne fonctionnent pas en " +
+                    "autonomie, ils se lisent à travers la " +
+                    "batterie Titan ou Indevolt à laquelle ils " +
+                    "sont appairés. Seules la connexion et la " +
+                    "puissance sont prouvées par cette voie ; " +
+                    "aucune énergie import/export du jour ou " +
+                    "cumulée, ni détail par phase, n'est " +
+                    "prouvé. En l'état, un SMD ne peut donc " +
+                    "ni faire foi pour le réseau ni alimenter " +
+                    "le Bilan : gardez un compteur Isypower, " +
+                    "Shelly ou Solarman MR1 qui fait foi. " +
+                    "L'intégration ne sera envisagée que si " +
+                    "des valeurs supplémentaires sont prouvées " +
+                    "sur matériel réel, sans double comptage.",
             )
         }
         AddTypeRow(
@@ -1338,8 +1639,30 @@ private fun deviceSummaryRows(device: Device) {
             SensorRow("Modules", (device.battery?.links?.size ?: 0).toString())
         }
         device.isEvse -> {
-            SensorRow("Puissance en charge", formatPowerAbsW(device.evseChargingPowerW))
-            SensorRow("Mode", evseModeLabel(device.evseCmd?.controlMode))
+            // Caractéristiques borne (v0.3.79-dev) :
+            // valeurs lues seulement, absente = aucune
+            // mention, rien d'inventé.
+            device.evseChargingPowerW?.let {
+                SensorRow(
+                    "Puissance en charge",
+                    formatPowerAbsW(it),
+                )
+            }
+            device.evseCmd?.started?.let {
+                SensorRow(
+                    "État",
+                    if (it) "Démarrée" else "Arrêtée",
+                )
+            }
+            device.evseCmd?.controlMode?.let {
+                SensorRow("Mode", evseModeLabel(it))
+            }
+            device.evseCmd?.maxPowerW?.let {
+                SensorRow(
+                    "Puissance max",
+                    formatPowerAbsW(it.toDouble()),
+                )
+            }
         }
         device.isMeter -> {
             device.ctChannels.firstOrNull()?.let {
@@ -1366,7 +1689,11 @@ private fun deviceSummaryRows(device: Device) {
 }
 
 @Composable
-private fun DeviceCard(device: Device, expert: Boolean) {
+private fun DeviceCard(
+    device: Device,
+    expert: Boolean,
+    evsePriority: Boolean? = null,
+) {
     BentoCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             DeviceArt(
@@ -1548,22 +1875,89 @@ private fun DeviceCard(device: Device, expert: Boolean) {
                 style = MaterialTheme.typography.titleMedium,
                 color = IsyColors.TextPrimary,
             )
-            SensorRow("Puissance en charge", formatPowerAbsW(device.evseChargingPowerW))
-            SensorRow("Arrivée AC", formatPowerAbsW(device.evseAcPowerW))
-            SensorRow(
-                "État",
-                when (device.evseCmd?.started) {
-                    true -> "Démarrée"
-                    false -> "Arrêtée"
-                    null -> "—"
-                },
-            )
-            SensorRow("Mode de contrôle", evseModeLabel(device.evseCmd?.controlMode))
+            // Caractéristiques complètes (v0.3.79-dev) :
+            // tout ce qui est lu, rien d'inventé ; une
+            // valeur absente n'est pas mentionnée.
+            device.typeName?.let {
+                SensorRow("Type", it)
+            }
+            device.evseChargingPowerW?.let {
+                SensorRow(
+                    "Puissance en charge",
+                    formatPowerAbsW(it),
+                )
+            }
+            device.evseAcPowerW?.let {
+                SensorRow(
+                    "Arrivée AC",
+                    formatPowerAbsW(it),
+                )
+            }
+            device.evseCmd?.started?.let {
+                SensorRow(
+                    "État",
+                    if (it) "Démarrée" else "Arrêtée",
+                )
+            }
+            device.evseCmd?.controlMode?.let {
+                SensorRow(
+                    "Mode de contrôle",
+                    evseModeLabel(it),
+                )
+            }
             device.evseCmd?.chargePowerW?.let {
-                SensorRow("Puissance de charge max", formatPowerAbsW(it.toDouble()))
+                SensorRow(
+                    "Puissance de charge réglée",
+                    formatPowerAbsW(it.toDouble()),
+                )
+            }
+            device.evseCmd?.minPowerW?.let {
+                SensorRow(
+                    "Puissance min",
+                    formatPowerAbsW(it.toDouble()),
+                )
+            }
+            device.evseCmd?.maxPowerW?.let {
+                SensorRow(
+                    "Puissance max",
+                    formatPowerAbsW(it.toDouble()),
+                )
+            }
+            device.evseCmd?.powerStepW?.let {
+                SensorRow(
+                    "Pas de réglage",
+                    formatPowerAbsW(it.toDouble()),
+                )
+            }
+            device.evseCmd?.hasMeter?.let {
+                SensorRow(
+                    "Compteur intelligent",
+                    if (it) "Détecté" else "Non détecté",
+                )
+            }
+            device.evseCmd?.enableGrid?.let {
+                SensorRow(
+                    "Démarrage avec le réseau",
+                    if (it) "Activé" else "Désactivé",
+                )
+            }
+            device.evseCmd?.enableBattery?.let {
+                SensorRow(
+                    "Démarrage avec la batterie",
+                    if (it) "Activé" else "Désactivé",
+                )
             }
             device.evseCmd?.powerDerateW?.let {
-                SensorRow("Délestage", formatPowerAbsW(it.toDouble()))
+                SensorRow(
+                    "Délestage",
+                    formatPowerAbsW(it.toDouble()),
+                )
+            }
+            evsePriority?.let {
+                SensorRow(
+                    "Priorité de charge",
+                    if (it) "Borne" else "Titan",
+                )
             }
         }
 
@@ -1599,4 +1993,116 @@ private fun ComingSoonNote(text: String) {
         color = IsyColors.Warning,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
+}
+
+/**
+ * Réglage du limiteur de puissance Deye (Expert, local
+ * uniquement) : curseur 0..100 %, équivalent en watts si la
+ * nominale est lue, confirmation résumée avant un seul envoi.
+ */
+@Composable
+private fun DeyeLimitControl(
+    currentPercent: Double?,
+    nominalW: Double?,
+    sending: Boolean,
+    onApply: (Int) -> Unit,
+    commandOutcomeSeq: Long = 0L,
+    commandOutcomeConfirmed: Boolean? = null,
+) {
+    var target by remember(currentPercent) {
+        mutableStateOf((currentPercent ?: 100.0).toFloat())
+    }
+    var confirming by remember { mutableStateOf(false) }
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "Limiteur de puissance",
+        style = MaterialTheme.typography.titleSmall,
+        color = IsyColors.TextPrimary,
+    )
+    Text(
+        "Plafonne la production de ce micro-onduleur. " +
+            "100 % = aucune limite. Réversible à tout moment.",
+        style = MaterialTheme.typography.bodySmall,
+        color = IsyColors.TextSecondary,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Slider(
+            value = target,
+            onValueChange = { target = it },
+            valueRange = 0f..100f,
+            steps = 99,
+            enabled = !sending,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "${target.toInt()} %" + (nominalW?.let {
+                " · ${formatPowerAbsW(it * target / 100.0)}"
+            } ?: ""),
+            style = MaterialTheme.typography.bodyMedium,
+            color = IsyColors.TextPrimary,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+    }
+    // Animation d'attente (v0.3.79-dev) : halo pulsé du
+    // bouton pendant l'envoi et la relecture du registre,
+    // éclair si la valeur relue confirme, retour discret
+    // sinon. Même langage que Titan et Borne.
+    val waitPhase = rememberCommandWaitPhase(
+        waiting = sending,
+        outcomeSeq = commandOutcomeSeq,
+        outcomeConfirmed = commandOutcomeConfirmed,
+    )
+    GhostButton(
+        text = if (sending) {
+            "Envoi en cours…"
+        } else {
+            "Appliquer la limite à ${target.toInt()} %…"
+        },
+        compact = true,
+        onClick = { if (!sending) confirming = true },
+        modifier = Modifier
+            .fillMaxWidth()
+            .commandWaitHalo(
+                waitPhase,
+                androidx.compose.foundation.shape
+                    .RoundedCornerShape(14.dp),
+            ),
+    )
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Limiter ce micro-onduleur ?") },
+            text = {
+                Text(
+                    "Limite actuelle : " +
+                        (currentPercent?.let {
+                            "${formatDecimalFr(it, 0)} %"
+                        } ?: "non remontée") +
+                        ". Nouvelle limite : ${target.toInt()} %" +
+                        (nominalW?.let {
+                            " (environ " +
+                                formatPowerAbsW(
+                                    it * target / 100.0,
+                                ) + " maximum)"
+                        } ?: "") +
+                        ". Un seul envoi sur votre réseau local, " +
+                        "puis relecture de la valeur appliquée. " +
+                        "Vous pourrez revenir à 100 % à tout moment.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    onApply(target.toInt())
+                }) { Text("Appliquer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) {
+                    Text("Annuler")
+                }
+            },
+        )
+    }
 }

@@ -202,6 +202,51 @@ object SolarmanLocalProtocol {
         return frame
     }
 
+    /**
+     * Requête V5 encapsulant un FC16 (write multiple holding
+     * registers) d'un seul registre, comme le service
+     * write_multiple_holding_registers de ha-solarman. Utilisée
+     * uniquement pour le limiteur Deye (registre 40), après
+     * confirmation explicite en mode Expert.
+     */
+    fun buildWriteRequest(
+        sequence: Int,
+        loggerSerial: Long,
+        address: Int,
+        value: Int,
+        slaveId: Int = 1,
+    ): ByteArray {
+        val rtu = ByteArray(11)
+        rtu[0] = slaveId.toByte()
+        rtu[1] = 0x10
+        rtu[2] = (address ushr 8).toByte()
+        rtu[3] = address.toByte()
+        rtu[4] = 0
+        rtu[5] = 1 // un registre
+        rtu[6] = 2 // deux octets de données
+        rtu[7] = (value ushr 8).toByte()
+        rtu[8] = value.toByte()
+        val crc = modbusCrc(rtu, 9)
+        rtu[9] = crc.toByte()
+        rtu[10] = (crc ushr 8).toByte()
+        val frame = ByteArray(26 + rtu.size + 2)
+        frame[0] = 0xA5.toByte()
+        val length = 15 + rtu.size
+        frame[1] = length.toByte()
+        frame[2] = (length ushr 8).toByte()
+        frame[3] = 0x10
+        frame[4] = 0x45
+        frame[5] = sequence.toByte()
+        for (i in 0..3) {
+            frame[7 + i] = (loggerSerial ushr (8 * i)).toByte()
+        }
+        frame[11] = 0x02
+        rtu.copyInto(frame, 26)
+        frame[frame.size - 2] = v5Checksum(frame).toByte()
+        frame[frame.size - 1] = 0x15
+        return frame
+    }
+
     /** Longueur totale attendue d'après l'en-tête, ou null si invalide. */
     fun expectedLength(header: ByteArray): Int? {
         if (header.size < 3 || header[0] != 0xA5.toByte()) return null
@@ -277,6 +322,21 @@ object SolarmanLocalProtocol {
         if (function and 0x80 != 0) {
             return ParsedFrame.ModbusError(rtu[2].toInt() and 0xFF)
         }
+        if (function == 0x10) {
+            // Acquittement FC16 : esclave, fonction, adresse (2),
+            // quantité (2), CRC. Rendus comme deux « registres »
+            // [adresse, quantité] pour validation par l'appelant.
+            if (rtu.size < 8) {
+                return ParsedFrame.Invalid("acquittement FC16 trop court")
+            }
+            val address = ((rtu[2].toInt() and 0xFF) shl 8) or
+                (rtu[3].toInt() and 0xFF)
+            val quantity = ((rtu[4].toInt() and 0xFF) shl 8) or
+                (rtu[5].toInt() and 0xFF)
+            return ParsedFrame.Response(
+                loggerSerial, intArrayOf(address, quantity),
+            )
+        }
         if (function != 0x03 && function != 0x04) {
             return ParsedFrame.Invalid("fonction Modbus inattendue")
         }
@@ -341,16 +401,32 @@ object SolarmanLocalProtocol {
         info: IntArray,
         realtime: IntArray,
         label: String,
+        activePowerLimitRaw: Int? = null,
     ): MicroInverterDetail = when (profile) {
         PROFILE_ASTRO_MICRO -> decodeAstro(realtime, label)
         PROFILE_TSUN_MS -> decodeTsun(realtime, label)
-        else -> decodeDeyeMicro(info, realtime, label)
+        else -> decodeDeyeMicro(info, realtime, label, activePowerLimitRaw)
     }
+
+    /** Registre Deye micro « Active Power Regulation » (0,1 %/pas). */
+    const val DEYE_ACTIVE_POWER_LIMIT_REGISTER = 40
+
+    /**
+     * Pourcentage de limite lu depuis la valeur brute du registre 40
+     * (800 = 80,0 %). Hors 0..120 % : valeur incohérente, absente.
+     */
+    fun deyeLimitPercent(raw: Int?): Double? =
+        raw?.times(0.1)?.takeIf { it in 0.0..120.0 }
+
+    /** Valeur brute à écrire pour un pourcentage borné 0..100 %. */
+    fun deyeLimitRaw(percent: Int): Int =
+        percent.coerceIn(0, 100) * 10
 
     private fun decodeDeyeMicro(
         info: IntArray,
         rt: IntArray,
         label: String,
+        activePowerLimitRaw: Int? = null,
     ): MicroInverterDetail {
         // Info 0x0000..0x0012 ; temps réel 0x003B..0x0074 (58 reg).
         val type = u16(info, 0x0000)
@@ -421,6 +497,24 @@ object SolarmanLocalProtocol {
                 ?.takeIf { it in -40.0..120.0 },
             panels = panels,
             nominalPowerW = nominal,
+            // Limiteur lu au registre 40 quand la lecture optionnelle
+            // a répondu ; absent sinon, jamais supposé à 100 %.
+            limitRelativePercent = deyeLimitPercent(activePowerLimitRaw),
+            limitAbsoluteW = nominal?.let { nom ->
+                deyeLimitPercent(activePowerLimitRaw)?.let { pct ->
+                    nom * pct / 100.0
+                }
+            },
+            // Réseau AC déjà présent dans la trame temps réel lue
+            // (registres 73/76/79), bornes de plausibilité : une
+            // valeur hors bornes ou nulle la nuit est absente.
+            gridVoltageV = reg(73)?.times(0.1)
+                ?.takeIf { it in 80.0..300.0 },
+            gridCurrentA = reg(76)?.let {
+                (if (it >= 0x8000) it - 0x10000 else it) * 0.1
+            }?.takeIf { it in -50.0..50.0 && it != 0.0 },
+            gridFrequencyHz = reg(79)?.times(0.01)
+                ?.takeIf { it in 40.0..70.0 },
         )
     }
 

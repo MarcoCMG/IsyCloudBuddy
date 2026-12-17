@@ -3,6 +3,7 @@ package fr.sos82.isycloudbuddy.domain
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -28,10 +29,12 @@ import kotlinx.serialization.json.jsonPrimitive
  * absente ou nulle = aucune mention dans l'app, jamais
  * inventée.
  * Les contrôles locaux documentés par le repo (charge/décharge
- * via Indevolt.SetData) ne sont pas repris : les contrôles cloud
- * existants restent la voie de commande, derrière confirmations.
+ * via Indevolt.SetData) ne sont pas repris à ce stade, sauf la
+ * commande LED locale 7265 (v0.3.78-dev) ; les autres contrôles
+ * Titan restent cloud, derrière confirmations.
  * L'état des LED d'affichage est lu au registre 7171
- * (voir [TitanLed]) ; aucune écriture locale.
+ * et commandé en local au point 7265 (voir [TitanLed]),
+ * cloud seulement en repli si le local est indisponible.
  * Prise backup en production (v0.3.52-dev, relevé réel
  * utilisateur) : un micro-onduleur branché sur la prise
  * backup remonte en local — 667 puissance signée
@@ -583,39 +586,170 @@ object TitanLocalLabels {
 /**
  * État des LED d'affichage Titan, lu en local (registre 7171
  * « LED light strip enable », doc Indevolt GetData, R) :
- * 0 = éteintes, 1 = allumées, 2 = 50 % si la Titan le
- * remonte. Le cloud Isypower ne remonte aucun état LED
+ * 0 = éteintes, 1 = allumées. Le 50 % n'existe que
+ * chez Indevolt, jamais affiché pour une Titan : un
+ * éventuel code 2 est lu comme allumées, sans mention. Le cloud Isypower ne remonte aucun état LED
  * (device/cmd et allBatteries vérifiés : aucun champ LED) :
  * sans lecture locale, l'état est dit inconnu, jamais
  * inventé. Le sélecteur d'écriture 35005 ajouté en
  * v0.3.45-dev a été retiré en v0.3.46-dev (inefficace sur
- * la génération de l'utilisateur) ; les boutons cloud
- * LED allumer/éteindre restent la commande, cet état lu
- * sert uniquement à l'affichage.
+ * la génération de l'utilisateur, candidat refusé à ne pas
+ * réessayer). La commande cloud Stefan
+ * (POST yz/battery/led/{sn}, {"value":0|1}) est restée sans
+ * effet lu en réel en v0.3.77-dev. Voie prioritaire depuis
+ * v0.3.78-dev : écriture locale Indevolt.SetData au point
+ * 7265 « Light Setting » (0/1), d'après Khirale
+ * (async_set_register_led, f=16) et la doc Indevolt ciblée ;
+ * cloud seulement si le local est indisponible ou refusé.
  */
 @Serializable
 enum class TitanLedMode(val code: Int, val label: String) {
     OFF(0, "Éteintes"),
-    LOW_50(2, "50 %"),
     ON(1, "Allumées"),
+}
+
+/** Voie d'envoi LED demandée (v0.3.78-dev). */
+enum class TitanLedRoute(val label: String) {
+    /** Local 7265 d'abord, cloud seulement en repli. */
+    AUTO_LOCAL_FIRST("local prioritaire, cloud en repli"),
+    /** Test Expert indépendant : local seul, aucun repli. */
+    LOCAL_ONLY("local seul (test Expert)"),
+    /** Test Expert indépendant : cloud seul, aucun local. */
+    CLOUD_ONLY("cloud seul (test Expert)"),
 }
 
 object TitanLed {
     /** Registre de lecture de l'état LED (GetData, R). */
     const val READ_REGISTER = 7171
 
-    /** État en clair pour les boutons LED cloud. */
-    fun currentText(mode: TitanLedMode?): String = when (mode) {
-        TitanLedMode.OFF -> "État LED : éteintes (lu en local)."
-        TitanLedMode.LOW_50 ->
-            "État LED : allumées à 50 % (lu en local)."
-        TitanLedMode.ON -> "État LED : allumées (lu en local ; " +
-            "la lecture ne distingue pas 50 % de la pleine " +
-            "luminosité)."
-        null -> "État LED : non remonté par le cloud. " +
-            "Configurez cette Titan en mode local " +
-            "(Appareils) pour le lire ; les boutons " +
-            "ci-dessous restent utilisables."
+    /**
+     * Point d'écriture locale LED (SetData, W) : 7265
+     * « Light Setting » 0/1 (Khirale + doc Indevolt).
+     * Ne pas confondre avec 35005, essayé et inefficace
+     * sur la génération de l'utilisateur (v0.3.45/46-dev).
+     */
+    const val WRITE_REGISTER_LOCAL = 7265
+
+    /** Chemin RPC local exact, même forme que Khirale. */
+    fun localSetDataPath(target: Int): String {
+        require(target == 0 || target == 1)
+        return "/rpc/Indevolt.SetData?config=" +
+            "{\"f\":16,\"t\":$WRITE_REGISTER_LOCAL," +
+            "\"v\":[$target]}"
+    }
+
+    /**
+     * Réponse SetData documentée : {"result":true|false}.
+     * True = accepté par la Titan, false = refusé,
+     * null = réponse illisible (jamais présenté comme succès).
+     */
+    fun parseLocalSetDataResult(body: String): Boolean? =
+        try {
+            val root = Json.parseToJsonElement(body).jsonObject
+            (root["result"] as? kotlinx.serialization.json
+                .JsonPrimitive)?.contentOrNull?.let {
+                when (it.lowercase()) {
+                    "true" -> true
+                    "false" -> false
+                    else -> null
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+
+    /**
+     * Voie effective du bouton principal : local si la Titan
+     * est configurée en Automatique/Local, cloud seulement
+     * si le mode choisi est Cloud ou sans config locale.
+     */
+    fun autoUsesLocal(
+        configMode: TitanTransportMode?,
+        configEnabled: Boolean,
+    ): Boolean = configEnabled &&
+        configMode != null &&
+        configMode != TitanTransportMode.CLOUD
+
+
+    /**
+     * Bascule LED unique (v0.3.76-dev) : cible opposée à
+     * l'état lu. État non remonté : on repart de la dernière
+     * commande envoyée par l'app, sinon « allumer » d'abord,
+     * sans jamais prétendre connaître l'état réel.
+     */
+    fun toggleTarget(
+        mode: TitanLedMode?,
+        lastCommanded: Int?,
+    ): Int = when (mode) {
+        TitanLedMode.ON -> 0
+        TitanLedMode.OFF -> 1
+        null -> if (lastCommanded == 1) 0 else 1
+    }
+
+    /** Libellé du bouton unique, ou état en cours honnête. */
+    fun buttonText(
+        mode: TitanLedMode?,
+        lastCommanded: Int?,
+        pendingTarget: Int?,
+    ): String = when {
+        pendingTarget != null -> "LED : en cours…"
+        toggleTarget(mode, lastCommanded) == 1 ->
+            "Allumer les LED"
+        else -> "Éteindre les LED"
+    }
+
+    /** Titre de confirmation nommant l'action de bascule. */
+    fun confirmTitle(target: Int): String =
+        if (target == 1) "Allumer les LED" else "Éteindre les LED"
+
+    /**
+     * État porté par la couleur du petit bouton (v0.3.77-dev) :
+     * état lu en local d'abord, sinon dernière cible envoyée,
+     * cible en cours pendant l'envoi/relecture. Null = inconnu,
+     * jamais présenté comme un état réel.
+     */
+    fun buttonState(
+        mode: TitanLedMode?,
+        lastCommanded: Int?,
+        pendingTarget: Int?,
+    ): TitanLedMode? = when {
+        pendingTarget != null ->
+            if (pendingTarget == 1) TitanLedMode.ON
+            else TitanLedMode.OFF
+        mode != null -> mode
+        lastCommanded == 1 -> TitanLedMode.ON
+        lastCommanded == 0 -> TitanLedMode.OFF
+        else -> null
+    }
+
+    /**
+     * Diagnostic Expert discret du dernier envoi LED
+     * (v0.3.78-dev), sans identifiant : cible, voie utilisée,
+     * réponse assainie et lectures locales 7171 successives.
+     * Il distingue envoi refusé, envoi accepté sans
+     * propagation lue et état confirmé.
+     */
+    fun diagnostic(
+        target: Int,
+        routeResponse: String,
+        readings: List<String>,
+        confirmed: Boolean,
+        localAvailable: Boolean,
+    ): String {
+        val cible = if (target == 1) "allumer" else "éteindre"
+        val lectures = when {
+            readings.isNotEmpty() -> readings.joinToString(" → ")
+            localAvailable -> "aucune lecture locale aboutie"
+            else -> "mode local non configuré"
+        }
+        val verdict = when {
+            confirmed -> "état confirmé en local"
+            localAvailable ->
+                "envoi accepté, état local non confirmé"
+            else -> "envoi accepté, état non lisible"
+        }
+        return "Diagnostic LED : cible $cible · voie : " +
+            "$routeResponse · 7171 : $lectures · $verdict."
     }
 }
 
@@ -628,7 +762,7 @@ fun parseTitanLed(raw: Double?): TitanLedMode? =
     when (raw) {
         0.0 -> TitanLedMode.OFF
         1.0 -> TitanLedMode.ON
-        2.0 -> TitanLedMode.LOW_50
+        2.0 -> TitanLedMode.ON
         else -> null
     }
 

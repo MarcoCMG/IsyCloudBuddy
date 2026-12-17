@@ -57,10 +57,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.sos82.isycloudbuddy.R
+import fr.sos82.isycloudbuddy.domain.HERO_FLOW_THRESHOLD_W
+import fr.sos82.isycloudbuddy.domain.TABULAR_NUMBERS_FEATURE
+import fr.sos82.isycloudbuddy.domain.heroFlowAnimationRunning
 import fr.sos82.isycloudbuddy.domain.houseDisplayW
 import fr.sos82.isycloudbuddy.domain.DEFAULT_HERO_PINS
 import fr.sos82.isycloudbuddy.domain.ForecastSettings
@@ -135,8 +139,8 @@ enum class HeroTarget(val label: String) {
     EVSE("Borne"),
 }
 
-/** Seuil en deçà duquel un flux est considéré nul (cohérent EnergyMath). */
-private const val FLOW_THRESHOLD_W = 5.0
+/** Seuil quasi nul des flux : domaine, testé (v0.3.82-dev). */
+private const val FLOW_THRESHOLD_W = HERO_FLOW_THRESHOLD_W
 
 @Composable
 fun HeroScene(
@@ -193,16 +197,41 @@ fun HeroScene(
         MeterNode
     }
 
-    val transition = rememberInfiniteTransition(label = "flux")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "phase",
+    // Animation strictement informative (v0.3.82-dev) : la
+    // transition infinie ne tourne que si un flux affiché
+    // dépasse le seuil quasi nul et si les animations
+    // système ne sont pas réduites. Sinon phase fixe :
+    // traces atténuées à ~0 W, points fixes si flux actif
+    // sans mouvement, aucun redessin en boucle.
+    val displayedPowers = buildList<Double?> {
+        if (showRoof) add(live.acPvPowerW)
+        if (showGround) add(live.dcPvPowerW)
+        add(live.gridPowerW)
+        if (hasBattery) add(live.batteryPowerW)
+        if (hasEvse) add(live.evPowerW)
+    }
+    val flowAnimating = heroFlowAnimationRunning(
+        displayedPowers,
+        rememberReducedMotion(),
     )
+    val phase = if (flowAnimating) {
+        val transition = rememberInfiniteTransition(label = "flux")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = 2400,
+                    easing = LinearEasing,
+                ),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "phase",
+        )
+        animated
+    } else {
+        0f
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -740,6 +769,7 @@ fun HeroForecastCard(
             } else {
                 "Prévision solaire non configurée · touchez pour régler"
             },
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMBERS_FEATURE),
             fontSize = 9.5.sp,
             lineHeight = 12.sp,
             fontWeight = FontWeight.Medium,
@@ -831,6 +861,7 @@ private fun HeroChip(
             )
             Text(
                 value,
+                style = TextStyle(fontFeatureSettings = TABULAR_NUMBERS_FEATURE),
                 fontSize = if (value.length > 10) 13.sp else 15.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Bold,

@@ -175,12 +175,15 @@ ni réseau, ni borne, ni contrôles), derrière `EnergyProvider` :
   minimal dédié, manifeste `usesCleartextTraffic=false` conservé,
   car Android ne permet pas de network security config dynamique
   par adresse saisie.
-- **Hoymiles WiFi officiel** (HMS-xxxxW, DTU-WLite/Pro, repo
-  `suaveolent/ha-hoymiles-wifi`, MIT) : protocole TCP propriétaire
-  (port 10081, trames HM + protobuf, chiffrement AES sur firmwares
-  récents), matériel **différent** d'OpenDTU (qui ne parle pas aux
-  HMS-W). Non implémenté en v0.3.0, distingué dans l'UI comme
-  connecteur à venir ; itération dédiée avec matériel de test.
+- **Hoymiles WiFi officiel** (HMS-xxxxW, DTU-WLite, d'après
+  `suaveolent/hoymiles-wifi` et `ha-hoymiles-wifi`, MIT, aucun code
+  repris) : protocole TCP local port 10081, trames HM + protobuf,
+  chiffrement AES-128-GCM des firmwares v01.x géré (enc_rand lu sur
+  l'appareil, jamais embarqué), matériel **différent** d'OpenDTU
+  (inchangé). Lecture seule, sans login, relecture ~60 s (le DTU
+  impose au moins 32 s entre lectures), aucune commande même en
+  Expert ; protocole sans authentification sur le LAN, averti dans
+  l'UI. Validation sur matériel réel requise (v0.3.80-dev).
 
 ### Fusion PV anti-double-comptage (`domain/PvConnectors.kt`)
 

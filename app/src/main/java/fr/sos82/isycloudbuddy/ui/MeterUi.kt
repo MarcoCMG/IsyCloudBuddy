@@ -651,13 +651,12 @@ internal fun MeterSourceRow(vm: MainViewModel, config: MeterSourceConfig) {
                     checkedTrackColor = IsyColors.Accent,
                 ),
             )
-            Spacer(Modifier.weight(1f))
-            GhostButton(
-                text = "Supprimer",
-                compact = true,
-                onClick = { vm.deleteMeterSource(config.sourceId) },
-            )
         }
+        DeleteSourceSection(
+            label = config.label,
+            kindLabel = config.kind.label,
+            onDelete = { vm.deleteMeterSource(config.sourceId) },
+        )
     }
 }
 

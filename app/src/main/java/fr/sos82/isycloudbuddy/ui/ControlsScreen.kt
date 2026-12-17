@@ -1,6 +1,13 @@
 package fr.sos82.isycloudbuddy.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,8 +21,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.ElectricCar
 import androidx.compose.material.icons.filled.ElectricMeter
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ElectricalServices
+import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Percent
+import androidx.compose.material.icons.filled.Power
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import fr.sos82.isycloudbuddy.provider.isypower.IzyClient
 import fr.sos82.isycloudbuddy.domain.Device
 import fr.sos82.isycloudbuddy.domain.EnergyMath
@@ -40,6 +67,7 @@ import fr.sos82.isycloudbuddy.domain.Snapshot
 import fr.sos82.isycloudbuddy.domain.Station
 import fr.sos82.isycloudbuddy.domain.TitanLed
 import fr.sos82.isycloudbuddy.domain.TitanLedMode
+import fr.sos82.isycloudbuddy.domain.TitanLedRoute
 import androidx.compose.ui.text.font.FontWeight
 import fr.sos82.isycloudbuddy.ui.theme.IsyColors
 import kotlin.math.roundToInt
@@ -50,6 +78,12 @@ data class PendingControl(
     val description: String,
     val realAction: suspend (IzyClient) -> Unit,
     val demoTransform: (Snapshot) -> Snapshot,
+    /**
+     * Action confirmée dédiée (bascule LED v0.3.76-dev) :
+     * remplace l'envoi générique suivi d'une relecture
+     * cloud complète.
+     */
+    val confirmedAction: (() -> Unit)? = null,
 )
 
 fun Snapshot.updateDevice(deviceId: Long, transform: (Device) -> Device): Snapshot =
@@ -96,7 +130,16 @@ class ControlHost(
                         compact = true,
                         onClick = {
                             pending = null
-                            onControl(control.title, control.realAction, control.demoTransform)
+                            val dedicated = control.confirmedAction
+                            if (dedicated != null) {
+                                dedicated()
+                            } else {
+                                onControl(
+                                    control.title,
+                                    control.realAction,
+                                    control.demoTransform,
+                                )
+                            }
                         },
                     )
                 },
@@ -121,11 +164,103 @@ fun rememberControlHost(
     ) -> Unit,
 ): ControlHost = remember(onControl) { ControlHost(onControl) }
 
+/**
+ * Libellé de commande avec icône et aide contextuelle
+ * (v0.3.76-dev) : au contact du texte ou de l'icône info,
+ * une petite explication en pop, quelques secondes, qui
+ * s'éteint si on appuie ailleurs. Sans surcharge : rien
+ * n'est affiché tant qu'on ne touche pas le libellé.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ControlLabel(
+    label: String,
+    icon: ImageVector?,
+    modifier: Modifier = Modifier,
+    help: String? = null,
+) {
+    var showHelp by remember(label) { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = if (help != null) {
+                Modifier.combinedClickable(
+                    onClick = { showHelp = true },
+                    onLongClick = { showHelp = true },
+                )
+            } else {
+                Modifier
+            },
+        ) {
+            if (icon != null) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = IsyColors.Accent,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = IsyColors.TextPrimary,
+            )
+            if (help != null) {
+                Spacer(Modifier.width(5.dp))
+                Icon(
+                    Icons.Filled.Info,
+                    contentDescription = "Aide : $label",
+                    tint = IsyColors.TextSecondary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        if (showHelp && help != null) {
+            LaunchedEffect(label) {
+                kotlinx.coroutines.delay(4_000)
+                showHelp = false
+            }
+            Popup(
+                alignment = Alignment.TopStart,
+                onDismissRequest = { showHelp = false },
+                properties = PopupProperties(
+                    focusable = true,
+                    dismissOnClickOutside = true,
+                    dismissOnBackPress = true,
+                ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 280.dp)
+                        .background(
+                            IsyColors.SurfaceElevated,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .border(
+                            1.dp, IsyColors.Accent,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        help,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IsyColors.TextPrimary,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SwitchControl(
     label: String,
     checked: Boolean?,
     enabled: Boolean,
+    icon: ImageVector? = null,
+    help: String? = null,
     onRequest: (Boolean) -> Unit,
 ) {
     Row(
@@ -135,12 +270,7 @@ private fun SwitchControl(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = IsyColors.TextPrimary,
-            modifier = Modifier.weight(1f),
-        )
+        ControlLabel(label, icon, Modifier.weight(1f), help)
         Switch(
             checked = checked == true,
             onCheckedChange = { if (enabled && checked != null) onRequest(it) },
@@ -161,14 +291,12 @@ fun ChoiceControl(
     options: List<Pair<Int, String>>,
     selected: Int?,
     enabled: Boolean,
+    icon: ImageVector? = null,
+    help: String? = null,
     onRequest: (Int, String) -> Unit,
 ) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = IsyColors.TextPrimary,
-        )
+        ControlLabel(label, icon, help = help)
         Spacer(Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -202,6 +330,8 @@ fun NumberControl(
     step: Int,
     unit: String,
     enabled: Boolean,
+    icon: ImageVector? = null,
+    help: String? = null,
     normalize: (Int) -> Int = { it },
     onRequest: (Int) -> Unit,
 ) {
@@ -217,12 +347,7 @@ fun NumberControl(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = IsyColors.TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
+            ControlLabel(label, icon, Modifier.weight(1f), help)
             Text(
                 "$value $unit",
                 style = MaterialTheme.typography.bodyMedium,
@@ -267,150 +392,320 @@ fun BatteryControls(
      * est alors dit inconnu (v0.3.46-dev).
      */
     ledMode: TitanLedMode? = null,
+    /** Bascule LED en cours : cible 0/1, état « en cours ». */
+    ledPendingTarget: Int? = null,
+    /** Dernière cible LED envoyée (état cloud non remonté). */
+    ledLastCommanded: Int? = null,
+    /** Titan en mode local : relecture ciblée possible. */
+    ledLocalAvailable: Boolean = false,
+    /** Mode Expert : diagnostic discret du dernier envoi LED. */
+    expert: Boolean = false,
+    ledDiagnostic: String? = null,
+    /** Sans compte : LED locale seulement, pas de cloud. */
+    ledStandalone: Boolean = false,
+    onLedToggle: (
+        label: String,
+        deviceId: Long,
+        target: Int,
+        serial: String?,
+        route: TitanLedRoute,
+    ) -> Unit = { _, _, _, _, _ -> },
+    /** Résultat dernière commande (animations d'attente). */
+    commandOutcomeSeq: Long = 0L,
+    commandOutcomeConfirmed: Boolean? = null,
 ) {
     val serial = device.serial
     val cmd = device.batteryCmd
     val enabled = !busy && serial != null
+    // LED (v0.3.78-dev) : local prioritaire, donc possible
+    // sans série/cloud si la Titan locale est configurée.
+    val ledEnabled = !busy &&
+        (ledLocalAvailable || serial != null)
+    // Animation d'attente (v0.3.79-dev) : halo pulsé du
+    // panneau pendant l'envoi et la relecture (LED comprise,
+    // son attente dure après la fin de l'envoi), éclair si
+    // l'état relu confirme, retour discret sinon.
+    val waitPhase = rememberCommandWaitPhase(
+        waiting = busy || ledPendingTarget != null,
+        outcomeSeq = commandOutcomeSeq,
+        outcomeConfirmed = commandOutcomeConfirmed,
+    )
 
-    BentoCard(modifier = Modifier.fillMaxWidth()) {
+    BentoCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .commandWaitHalo(
+                waitPhase,
+                RoundedCornerShape(20.dp),
+            ),
+    ) {
         CardTitle(Icons.Filled.BatteryChargingFull, device.name, IsyColors.AccentGreen)
-        if (serial == null) {
-            Text(
-                "Numéro de série absent : contrôles indisponibles.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = IsyColors.Warning,
-            )
-            return@BentoCard
-        }
-
-        // État LED distinct (v0.3.46-dev) : lu en local
-        // quand la Titan est configurée en mode local,
-        // inconnu sinon (le cloud ne le remonte pas). Le
-        // bouton correspondant à l'état actuel est plein.
-        Text(
-            TitanLed.currentText(ledMode),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = when (ledMode) {
-                TitanLedMode.ON, TitanLedMode.LOW_50 ->
-                    IsyColors.AccentGreen
-                TitanLedMode.OFF -> IsyColors.TextSecondary
-                null -> IsyColors.Warning
-            },
+        // Bouton LED unique en bascule (v0.3.76-dev) :
+        // libellé opposé à l'état lu en local, confirmation
+        // nommant l'action, état « en cours » honnête pendant
+        // l'envoi et la relecture locale ciblée. État non
+        // remonté par le cloud : dit tel quel, bascule
+        // repartant de la dernière commande envoyée.
+        val ledTarget = TitanLed.toggleTarget(
+            ledMode, ledLastCommanded,
+        )
+        // Pas de message d'état persistant (v0.3.76-dev) :
+        // l'état se lit sur le bouton bascule seul, allumé /
+        // éteint uniquement, jamais de 50 % sur une Titan.
+        ControlLabel(
+            label = "Voyants LED",
+            icon = Icons.Filled.Lightbulb,
+            help = "Allume ou éteint les voyants de votre Titan.",
         )
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Petit bouton coloré selon l'état (v0.3.77-dev) :
+        // allumées = vert lumineux, éteintes = sombre,
+        // inconnu = neutre, en cours = orange. Le libellé
+        // reste l'action opposée à l'état porté.
+        val ledState = TitanLed.buttonState(
+            ledMode, ledLastCommanded, ledPendingTarget,
+        )
+        val ledContainer = when {
+            ledPendingTarget != null -> IsyColors.Warning
+            ledState == TitanLedMode.ON -> IsyColors.AccentGreen
+            ledState == TitanLedMode.OFF ->
+                IsyColors.SurfaceElevated
+            else -> IsyColors.Surface
+        }
+        val ledContent = when {
+            ledPendingTarget != null -> Color(0xFF2B1A00)
+            ledState == TitanLedMode.ON -> Color(0xFF06220F)
+            ledState == TitanLedMode.OFF ->
+                IsyColors.TextSecondary
+            else -> IsyColors.Accent
+        }
+        val ledWaitPhase = rememberCommandWaitPhase(
+            waiting = ledPendingTarget != null,
+            outcomeSeq = commandOutcomeSeq,
+            outcomeConfirmed = commandOutcomeConfirmed,
+        )
+        Button(
+            onClick = {
+                val title = TitanLed.confirmTitle(ledTarget)
+                request(
+                    PendingControl(
+                        title = title,
+                        description = (if (ledTarget == 1) {
+                            "Allumer les voyants LED de "
+                        } else {
+                            "Éteindre les voyants LED de "
+                        }) + "« ${device.name} » ? " +
+                            when {
+                                ledStandalone ->
+                                    "Envoi en local sur " +
+                                        "votre réseau."
+                                ledLocalAvailable ->
+                                    "Envoi en local " +
+                                        "prioritaire, cloud " +
+                                        "seulement si le local " +
+                                        "est indisponible."
+                                else ->
+                                    "Envoi via le cloud " +
+                                        "(mode local non " +
+                                        "configuré)."
+                            } +
+                            if (ledMode == null) {
+                                " État actuel non remonté."
+                            } else {
+                                ""
+                            },
+                        realAction = { },
+                        demoTransform = { snapshot -> snapshot },
+                        confirmedAction = {
+                            onLedToggle(
+                                title, device.deviceId,
+                                ledTarget, serial,
+                                TitanLedRoute.AUTO_LOCAL_FIRST,
+                            )
+                        },
+                    )
+                )
+            },
+            enabled = ledEnabled && ledPendingTarget == null,
+            modifier = Modifier
+                .width(196.dp)
+                .height(40.dp)
+                .commandWaitHalo(
+                    ledWaitPhase,
+                    RoundedCornerShape(50),
+                    waitingColor = IsyColors.Warning,
+                ),
+            shape = RoundedCornerShape(50),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                when {
+                    ledPendingTarget != null -> IsyColors.Warning
+                    ledState == TitanLedMode.ON ->
+                        IsyColors.AccentGreen
+                    else -> IsyColors.Border
+                },
+            ),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ledContainer,
+                contentColor = ledContent,
+                disabledContainerColor = ledContainer,
+                disabledContentColor = ledContent,
+            ),
         ) {
-            val onIsCurrent = ledMode == TitanLedMode.ON ||
-                ledMode == TitanLedMode.LOW_50
-            if (onIsCurrent) {
-                AccentButton(
-                    text = "LED allumées",
-                    compact = true,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        request(
-                            PendingControl(
-                                title = "Allumer les LED",
-                                description = "Allumer les " +
-                                    "voyants LED de " +
-                                    "« ${device.name} » ? " +
-                                    TitanLed.currentText(ledMode),
-                                realAction = {
-                                    it.setBatteryLed(serial, 1)
-                                },
-                                demoTransform = { snapshot ->
-                                    snapshot
-                                },
-                            )
-                        )
-                    },
-                )
-            } else {
-                GhostButton(
-                    text = "LED allumer",
-                    compact = true,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        request(
-                            PendingControl(
-                                title = "Allumer les LED",
-                                description = "Allumer les " +
-                                    "voyants LED de " +
-                                    "« ${device.name} » ? " +
-                                    TitanLed.currentText(ledMode),
-                                realAction = {
-                                    it.setBatteryLed(serial, 1)
-                                },
-                                demoTransform = { snapshot ->
-                                    snapshot
-                                },
-                            )
-                        )
-                    },
-                )
-            }
-            if (ledMode == TitanLedMode.OFF) {
-                AccentButton(
-                    text = "LED éteintes",
-                    compact = true,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        request(
-                            PendingControl(
-                                title = "Éteindre les LED",
-                                description = "Éteindre les " +
-                                    "voyants LED de " +
-                                    "« ${device.name} » ? " +
-                                    TitanLed.currentText(ledMode),
-                                realAction = {
-                                    it.setBatteryLed(serial, 0)
-                                },
-                                demoTransform = { snapshot ->
-                                    snapshot
-                                },
-                            )
-                        )
-                    },
-                )
-            } else {
-                GhostButton(
-                    text = "LED éteindre",
-                    compact = true,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        request(
-                            PendingControl(
-                                title = "Éteindre les LED",
-                                description = "Éteindre les " +
-                                    "voyants LED de " +
-                                    "« ${device.name} » ? " +
-                                    TitanLed.currentText(ledMode),
-                                realAction = {
-                                    it.setBatteryLed(serial, 0)
-                                },
-                                demoTransform = { snapshot ->
-                                    snapshot
-                                },
-                            )
-                        )
-                    },
-                )
-            }
+            Icon(
+                Icons.Filled.Lightbulb,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                TitanLed.buttonText(
+                    ledMode, ledLastCommanded, ledPendingTarget,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "Après envoi, l'état se relit au prochain " +
-                "rafraîchissement local de la Titan.",
+            when {
+                ledPendingTarget != null ->
+                    "Envoi et relecture en cours : " +
+                        "l'appareil met quelques secondes " +
+                        "à appliquer, le halo pulse " +
+                        "pendant ce temps."
+                ledStandalone && ledLocalAvailable ->
+                    "Commande envoyée en local, état relu " +
+                        "sur cette seule Titan."
+                ledLocalAvailable ->
+                    "Local prioritaire, cloud en repli " +
+                        "seulement. Après envoi, l'état est " +
+                        "relu en local sur cette Titan."
+                else ->
+                    "Mode local non configuré : envoi via " +
+                        "le cloud, état non remonté."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = IsyColors.TextSecondary,
         )
+
+        if (expert && ledDiagnostic != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                ledDiagnostic,
+                style = MaterialTheme.typography.bodySmall,
+                color = IsyColors.TextSecondary,
+            )
+        }
+        if (expert) {
+            // Tests LED indépendants (v0.3.78-dev) : un
+            // bouton par voie, sans repli, confirmation et
+            // résultat conservé ci-dessus en diagnostic.
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Tests LED (Expert, sans repli)",
+                style = MaterialTheme.typography.labelLarge,
+                color = IsyColors.TextSecondary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement =
+                    Arrangement.spacedBy(8.dp),
+            ) {
+                GhostButton(
+                    text = "Test local 7265",
+                    compact = true,
+                    enabled = ledEnabled &&
+                        ledLocalAvailable &&
+                        ledPendingTarget == null,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val title = TitanLed
+                            .confirmTitle(ledTarget) +
+                            " (test local)"
+                        request(
+                            PendingControl(
+                                title = title,
+                                description =
+                                    "Envoyer la commande " +
+                                        "LED en local seul " +
+                                        "(point 7265), sans " +
+                                        "repli cloud, sur " +
+                                        "« ${device.name} » ?",
+                                realAction = { },
+                                demoTransform = {
+                                    snapshot -> snapshot
+                                },
+                                confirmedAction = {
+                                    onLedToggle(
+                                        title,
+                                        device.deviceId,
+                                        ledTarget, serial,
+                                        TitanLedRoute
+                                            .LOCAL_ONLY,
+                                    )
+                                },
+                            ),
+                        )
+                    },
+                )
+                GhostButton(
+                    text = "Test cloud",
+                    compact = true,
+                    enabled = !busy && !ledStandalone &&
+                        serial != null &&
+                        ledPendingTarget == null,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val title = TitanLed
+                            .confirmTitle(ledTarget) +
+                            " (test cloud)"
+                        request(
+                            PendingControl(
+                                title = title,
+                                description =
+                                    "Envoyer la commande " +
+                                        "LED via le cloud " +
+                                        "seul, sans envoi " +
+                                        "local, sur " +
+                                        "« ${device.name} » ?",
+                                realAction = { },
+                                demoTransform = {
+                                    snapshot -> snapshot
+                                },
+                                confirmedAction = {
+                                    onLedToggle(
+                                        title,
+                                        device.deviceId,
+                                        ledTarget, serial,
+                                        TitanLedRoute
+                                            .CLOUD_ONLY,
+                                    )
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+
+        if (serial == null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (ledLocalAvailable) {
+                    "Sans compte Isypower, seule la " +
+                        "commande LED locale est proposée."
+                } else {
+                    "Numéro de série absent : contrôles " +
+                        "indisponibles."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = IsyColors.TextSecondary,
+            )
+            return@BentoCard
+        }
 
         if (cmd == null) {
             Spacer(Modifier.height(8.dp))
@@ -425,6 +720,8 @@ fun BatteryControls(
 
         NumberControl(
             label = "Niveau min de décharge",
+            icon = Icons.Filled.Percent,
+            help = "Seuil sous lequel votre Titan ne se décharge plus.",
             current = cmd.minSocPercent,
             min = 5,
             max = 100,
@@ -457,7 +754,9 @@ fun BatteryControls(
             }
             ChoiceControl(
                 label = "Mode de contrôle",
-                options = modeOptions,
+                icon = Icons.Filled.Tune,
+            help = "Intelligent pilote seul, Manuel impose votre choix, Calendrier suit vos programmes.",
+            options = modeOptions,
                 selected = cmd.controlMode,
                 enabled = enabled,
             ) { value, optionLabel ->
@@ -484,7 +783,9 @@ fun BatteryControls(
 
             ChoiceControl(
                 label = "Mode manuel",
-                options = listOf(0 to "Veille", 1 to "Charge", 2 to "Décharge"),
+                icon = Icons.Filled.Settings,
+            help = "Charge, décharge ou veille imposée à votre Titan.",
+            options = listOf(0 to "Veille", 1 to "Charge", 2 to "Décharge"),
                 selected = cmd.manualMode,
                 enabled = enabled,
             ) { value, optionLabel ->
@@ -508,7 +809,9 @@ fun BatteryControls(
             val isCluster = device.clusterMode == 1000
             NumberControl(
                 label = "Puissance max charge",
-                current = cmd.maxChargePowerW,
+                icon = Icons.Filled.Bolt,
+            help = "Plafond de puissance de charge de votre Titan.",
+            current = cmd.maxChargePowerW,
                 min = 0,
                 max = powerLimit,
                 step = 50,
@@ -534,7 +837,9 @@ fun BatteryControls(
             }
             NumberControl(
                 label = "Puissance max décharge",
-                current = cmd.maxDischargePowerW,
+                icon = Icons.Filled.Bolt,
+            help = "Plafond de puissance de décharge de votre Titan.",
+            current = cmd.maxDischargePowerW,
                 min = 0,
                 max = powerLimit,
                 step = 50,
@@ -562,7 +867,9 @@ fun BatteryControls(
             when (cmd.manualMode) {
                 1 -> NumberControl(
                     label = "Puissance charge (manuelle)",
-                    current = cmd.manualPowerW,
+                    icon = Icons.Filled.Bolt,
+            help = "Puissance de charge imposée en mode manuel.",
+            current = cmd.manualPowerW,
                     min = 0,
                     max = cmd.maxChargePowerW ?: powerLimit,
                     step = 50,
@@ -584,7 +891,9 @@ fun BatteryControls(
                 }
                 2 -> NumberControl(
                     label = "Puissance décharge (manuelle)",
-                    current = cmd.manualPowerW,
+                    icon = Icons.Filled.Bolt,
+            help = "Puissance de décharge imposée en mode manuel.",
+            current = cmd.manualPowerW,
                     min = 0,
                     max = cmd.maxDischargePowerW ?: powerLimit,
                     step = 50,
@@ -621,6 +930,8 @@ fun BatteryControls(
 
         SwitchControl(
             label = "Prise secours (hors-réseau)",
+            icon = Icons.Filled.ElectricalServices,
+            help = "Alimente la prise backup de votre Titan en cas de coupure.",
             checked = cmd.offGridOpen,
             enabled = enabled,
         ) { value ->
@@ -644,6 +955,8 @@ fun BatteryControls(
         }
         ChoiceControl(
             label = "Mode prise secours",
+            icon = Icons.Filled.ElectricalServices,
+            help = "Façon dont la prise backup de votre Titan est alimentée.",
             options = listOf(1 to "Micro-onduleur", 2 to "Toujours"),
             selected = cmd.offGridMode,
             enabled = enabled && cmd.offGridOpen == true,
@@ -665,6 +978,8 @@ fun BatteryControls(
 
         SwitchControl(
             label = "Calibration (charge complète périodique)",
+            icon = Icons.Filled.Refresh,
+            help = "Charge complète périodique pour équilibrer les cellules de votre Titan.",
             checked = cmd.calibrationOpen,
             enabled = enabled,
         ) { value ->
@@ -688,7 +1003,9 @@ fun BatteryControls(
         if (cmd.calibrationOpen == true) {
             NumberControl(
                 label = "Intervalle de calibration",
-                current = cmd.calibrationDays,
+                icon = Icons.Filled.EventRepeat,
+            help = "Nombre de jours entre deux charges complètes de calibration.",
+            current = cmd.calibrationDays,
                 min = 5,
                 max = 60,
                 step = 1,
@@ -805,6 +1122,7 @@ fun MeterControls(
         }
         SwitchControl(
             label = "Blocage d'injection réseau",
+            icon = Icons.Filled.Power,
             checked = cmd.injectionControl,
             enabled = enabled,
         ) { value ->
@@ -829,6 +1147,7 @@ fun MeterControls(
         }
         NumberControl(
             label = "Limite d'injection",
+            icon = Icons.Filled.Bolt,
             current = currentLimitW,
             min = 0,
             max = 36_000,
@@ -867,12 +1186,30 @@ fun EvseControls(
     device: Device,
     busy: Boolean,
     request: (PendingControl) -> Unit,
+    /** Résultat dernière commande (animations d'attente). */
+    commandOutcomeSeq: Long = 0L,
+    commandOutcomeConfirmed: Boolean? = null,
 ) {
     val serial = device.serial
     val cmd = device.evseCmd
     val enabled = !busy && serial != null
+    // Animation d'attente (v0.3.79-dev), même langage que
+    // les panneaux Titan : halo pulsé, éclair confirmé,
+    // retour discret sinon.
+    val waitPhase = rememberCommandWaitPhase(
+        waiting = busy,
+        outcomeSeq = commandOutcomeSeq,
+        outcomeConfirmed = commandOutcomeConfirmed,
+    )
 
-    BentoCard(modifier = Modifier.fillMaxWidth()) {
+    BentoCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .commandWaitHalo(
+                waitPhase,
+                RoundedCornerShape(20.dp),
+            ),
+    ) {
         CardTitle(Icons.Filled.ElectricCar, device.name, IsyColors.AccentBlue)
         if (serial == null) {
             Text(
@@ -893,6 +1230,8 @@ fun EvseControls(
 
         SwitchControl(
             label = "Borne démarrée",
+            icon = Icons.Filled.Power,
+            help = "Démarre ou arrête la charge de votre véhicule.",
             checked = cmd.started,
             enabled = enabled,
         ) { value ->
@@ -922,6 +1261,9 @@ fun EvseControls(
         }
         ChoiceControl(
             label = "Mode de contrôle",
+            icon = Icons.Filled.Tune,
+            help = "Intelligent suit votre production, " +
+                "Manuel impose, Hybride combine les deux.",
             options = modeOptions,
             selected = cmd.controlMode,
             enabled = enabled,
@@ -949,6 +1291,8 @@ fun EvseControls(
 
         SwitchControl(
             label = "Démarrage avec le réseau (Intelligent)",
+            icon = Icons.Filled.Bolt,
+            help = "Permet d'utiliser le réseau pour démarrer la charge.",
             checked = cmd.enableGrid,
             enabled = enabled,
         ) { value ->
@@ -972,6 +1316,8 @@ fun EvseControls(
         }
         SwitchControl(
             label = "Utiliser la batterie (Intelligent)",
+            icon = Icons.Filled.BatteryChargingFull,
+            help = "Permet d'utiliser votre Titan pour charger le véhicule.",
             checked = cmd.enableBattery,
             enabled = enabled,
         ) { value ->
@@ -999,7 +1345,9 @@ fun EvseControls(
         if (maxPower > minPower) {
             NumberControl(
                 label = "Puissance de charge max",
-                current = cmd.chargePowerW,
+                icon = Icons.Filled.Bolt,
+            help = "Plafond de puissance de charge de votre borne.",
+            current = cmd.chargePowerW,
                 min = minPower,
                 max = maxPower,
                 step = (cmd.powerStepW ?: 1).coerceAtLeast(1),
@@ -1030,6 +1378,8 @@ fun EvseControls(
 
         NumberControl(
             label = "Délestage",
+            icon = Icons.Filled.Tune,
+            help = "Limite la puissance de la borne pour protéger votre installation.",
             current = cmd.powerDerateW,
             min = 0,
             max = 64_000,
@@ -1052,25 +1402,39 @@ fun EvseControls(
             )
         }
 
-        SwitchControl(
-            label = "Priorité borne (centrale)",
-            checked = station.evsePriority,
+        ChoiceControl(
+            label = "Priorité de charge",
+            icon = Icons.Filled.ElectricCar,
+            help = "Choisissez qui charge en premier : " +
+                "la borne ou la Titan.",
+            options = listOf(1 to "Borne", 0 to "Titan"),
+            selected = when (station.evsePriority) {
+                true -> 1
+                false -> 0
+                null -> null
+            },
             enabled = enabled,
-        ) { value ->
+        ) { value, optionLabel ->
+            val borneFirst = value == 1
             request(
                 PendingControl(
-                    title = "Priorité borne",
-                    description = if (value) {
-                        "Donner la priorité à la borne de recharge sur la centrale " +
-                            "« ${station.name} » ?"
-                    } else {
-                        "Retirer la priorité à la borne de recharge sur la centrale " +
-                            "« ${station.name} » ?"
+                    title = "Priorité de charge",
+                    description = "Donner la priorité de " +
+                        "charge à " +
+                        (if (borneFirst) {
+                            "la borne"
+                        } else {
+                            "la Titan"
+                        }) +
+                        " sur la centrale « ${station.name} » ?",
+                    realAction = {
+                        it.setEvsePriority(
+                            station.stationId, borneFirst,
+                        )
                     },
-                    realAction = { it.setEvsePriority(station.stationId, value) },
                     demoTransform = { snapshot ->
-                        snapshot.updateStation(station.stationId) { s ->
-                            s.copy(evsePriority = value)
+                        snapshot.updateStation(station.stationId) { st ->
+                            st.copy(evsePriority = borneFirst)
                         }
                     },
                 )

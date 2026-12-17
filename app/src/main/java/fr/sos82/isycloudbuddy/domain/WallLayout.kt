@@ -67,6 +67,7 @@ fun wallSizing(
             Triple(44f, 25f, 13f),
             Triple(36f, 21f, 12f),
             Triple(32f, 19f, 11f),
+            Triple(24f, 15f, 10f),
         ).filter { heightDp >= 500f || it.first <= 44f }
     } else {
         listOf(

@@ -130,6 +130,7 @@ fun TempoAlertCard(
             Switch(
                 checked = settings.enabled,
                 onCheckedChange = { vm.setTempoAlertEnabled(it) },
+                colors = sosSwitchColors(),
             )
         }
 

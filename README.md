@@ -20,9 +20,55 @@ licence MIT, visuels réservés (voir [LICENSE](LICENSE) et
 L'accès au cloud Isypower utilise l'interface de l'application
 officielle, avec votre propre compte : cette interface n'est pas
 documentée publiquement, elle peut donc évoluer ou être restreinte
-par l'éditeur du service à tout moment, sans préavis. L'application
-limite ses requêtes à des cadences sobres ; utilisez-la à vos
-risques.
+
+## Nouveautés 0.3.85
+
+Depuis la 0.3.72, plusieurs versions de développement regroupées :
+
+- **Planificateur de la borne** : nouvel onglet Planification dans le
+  module Borne, comme pour les batteries. En mode Hybride, vous voyez
+  vos programmes de charge (nom, jours, périodes Manuel / Veille /
+  Intelligent, anneau 24 h) et vous pouvez les créer, modifier,
+  activer ou supprimer, avec confirmation et relecture de contrôle.
+  Hors mode Hybride, la bascule vous est proposée, jamais faite en
+  silence.
+- **Hoymiles WiFi officiel en local** : micro-onduleurs HMS-W à WiFi
+  intégré et boîtier DTU-WLite pris en charge en lecture seule, sans
+  login ni cloud, adresse locale détectée ou saisie, relecture
+  environ toutes les 60 s. OpenDTU reste inchangé, c'est un autre
+  matériel. Validation sur matériel réel bienvenue : si vous en avez,
+  comparez les valeurs à l'application officielle et dites-nous.
+- **Style verre et barre flottante en options** : deux interrupteurs
+  séparés dans Réglages → Affichage, éteints par défaut. Activés,
+  cartes translucides à bordure lumineuse et barre du bas flottante,
+  identité cyan SOS82, chiffres gardant leur contraste. La barre
+  flottante suit l'interrupteur « Bandeaux translucides ».
+- **Suppression de source enfin trouvable** : bouton visible en bas de
+  chaque source, confirmation nommant la source avant suppression,
+  accessible depuis Appareils même si la source est en échec ou hors
+  ligne. Fini les doublons impossibles à retirer.
+- **Appareils en mode Simple simplifié** : lignes compactes comme les
+  autres modules, module teinté en alerte, valeur Wi-Fi affichée,
+  appareil hors ligne dit explicitement avec sa dernière lecture.
+  Le détail complet reste en mode Expert. Icônes sobres dans les
+  panneaux, aide contextuelle en petite fenêtre au contact des
+  libellés des commandes Borne et Titan.
+- **Deye en mode Expert enrichi** : panneaux et chaînes distincts
+  (puissance, tension, courant, énergies, température quand ils sont
+  remontés), réseau AC et limiteur de puissance lus, et commande du
+  limiteur en Expert seulement, avec confirmation et relecture.
+- **LED des Titan** : un seul bouton Allumer / Éteindre, coloré selon
+  l'état, commande en local d'abord et cloud en repli seulement.
+  Animations d'attente sur les commandes : halo pendant l'envoi et la
+  relecture, confirmation seulement quand l'état relu confirme.
+  Messages de résultat éphémères, détail en Expert.
+- **Maison pleine largeur** : l'image de l'Accueil occupe la même
+  largeur que les modules du bas, marges latérales alignées sur
+  toutes les pages. Flux en pause quand la production est nulle,
+  chiffres tabulaires qui ne bougent plus à chaque rafraîchissement.
+- **Compteurs Indevolt SMD1 / SMD3** : ligne « à venir » dans
+  Ajouter un appareil, limites dites — lecture uniquement à travers
+  une batterie appairée, pas encore intégrés.
 
 ## Nouveautés 0.3.72
 
@@ -76,7 +122,6 @@ risques.
   périodique (~15 minutes) lit le cloud. Et si le serveur demande de
   ralentir, l'application fait une pause puis reprend seule.
   Chiffres et écrans inchangés.
-
 
 ## Nouveautés 0.3.62
 
@@ -181,7 +226,8 @@ risques.
   recharge, Smart Meter. Le mode **sans compte Isypower** est aussi possible.
 - **Batteries Titan en local** (lecture directe sur le réseau, repli cloud).
 - **Micro-onduleurs Deye / Solarman** en local (Modbus) ou en cloud.
-- **Micro-onduleurs Hoymiles** via OpenDTU en local.
+- **Micro-onduleurs Hoymiles** via OpenDTU en local, ou Hoymiles WiFi
+  officiel (HMS-W / DTU-WLite) en local sans login, lecture seule.
 - **Micro-onduleurs Enphase** via la passerelle Envoy / IQ Gateway en local.
 - **Compteurs Shelly** (Smart Meter) en local ou en cloud, et **Solarman
   MR1-D5-W** en local, avec choix du compteur réseau qui fait foi.
@@ -237,25 +283,7 @@ WillSpecIm pour son intégration F1ATB, référence du module Routeur.
 
 ## Licence
 
-Code sous licence MIT — voir le fichier [LICENSE](LICENSE).
-Attributions, projets de référence, bibliothèques et services de
-données : voir [NOTICE.md](NOTICE.md), y compris l'attribution
-Open-Meteo (CC BY 4.0) et l'open data de la CRE. Les illustrations
-intégrées (maison, logo SOS82, icônes) sont hors du périmètre MIT,
-tous droits réservés.
-
-## Compiler depuis les sources
-
-Prérequis : JDK 17 et Android SDK (API 35). Ouvrez le projet dans
-Android Studio, ou en ligne de commande :
-
-```bash
-./gradlew assembleDebug   # version testeurs (mise à jour GitHub active)
-./gradlew assembleDev     # variante dev, installable à côté
-./gradlew test            # tests unitaires
-```
-
-Aucun secret n'est embarqué : les identifiants de chaque utilisateur
-sont saisis dans l'application, chiffrés sur le téléphone, et envoyés
-uniquement aux services officiels concernés. La signature de vos
-builds vous appartient (clé de debug par défaut).
+MIT — voir le fichier `LICENSE`. Application communautaire non officielle :
+ce n'est pas l'application Materfrance. Les noms de marques (Materfrance,
+Isypower, Shelly, Solarman, Deye, Hoymiles, Enphase) appartiennent à leurs
+propriétaires respectifs.

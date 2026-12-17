@@ -13,8 +13,8 @@ android {
         applicationId = "fr.sos82.isycloudbuddy"
         minSdk = 26
         targetSdk = 35
-        versionCode = 86
-        versionName = "0.3.72"
+        versionCode = 99
+        versionName = "0.3.85"
     }
 
     buildTypes {

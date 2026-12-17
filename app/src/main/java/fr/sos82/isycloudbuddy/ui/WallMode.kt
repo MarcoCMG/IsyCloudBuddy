@@ -136,7 +136,7 @@ fun WallScreen(
             .pointerInput(Unit) {
                 detectTapGestures(onLongPress = { onExit() })
             }
-            .padding(if (sober) 12.dp else 20.dp),
+            .padding(PAGE_SIDE_MARGIN_DP),
     ) {
         // Tailles selon la hauteur réelle (v0.3.65) : téléphone
         // paysage ~360 dp comme tablette, rien ne déborde.
@@ -168,30 +168,17 @@ fun WallScreen(
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.Center,
             ) {
-                if (!sober) {
-                    // Mural normal : exactement le rendu d'avant
-                    // le rendu sobre (v0.3.63), pastilles avec
-                    // valeurs, Hero à 86 % de la colonne.
-                    HeroScene(
-                        station,
-                        modifier = Modifier
-                            .fillMaxWidth(0.86f)
-                            .align(Alignment.CenterHorizontally),
-                        panelSettings = forecastSettings,
-                        onNavigate = onNavigate,
-                        custom = heroCustom,
-                        photo = heroPhoto,
-                        showChips = wallShowChips(custom),
-                    )
-                } else androidx.compose.foundation.layout.BoxWithConstraints(
+                // Hero aussi large que la colonne le permet
+                // sans dépasser la hauteur, sobre comme normal
+                // (v0.3.80-dev, avant : 86 % fixe en normal).
+                androidx.compose.foundation.layout.BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false),
                     contentAlignment = Alignment.Center,
                 ) {
                     val heroW = wallHeroWidthDp(
-                        columnWidthDp = maxWidth.value *
-                            (if (sober) 1f else 0.86f),
+                        columnWidthDp = maxWidth.value,
                         columnHeightDp = maxHeight.value,
                     )
                     HeroScene(
@@ -206,9 +193,8 @@ fun WallScreen(
                         onNavigate = onNavigate,
                         custom = heroCustom,
                         photo = heroPhoto,
-                        // Sobre : pastilles AVEC valeurs
-                        // restaurées (v0.3.67), jamais les flux
-                        // seuls. Hero borné : rien de coupé.
+                        // Pastilles avec valeurs, Hero borné :
+                        // rien de coupé.
                         showChips = wallShowChips(custom),
                     )
                 }

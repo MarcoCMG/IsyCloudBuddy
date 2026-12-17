@@ -47,9 +47,18 @@ enum class PvSourceKind(val label: String, val help: String) {
             "heure (voir le guide).",
     ),
     HOYMILES_WIFI(
-        "Hoymiles WiFi officiel (HMS-W, DTU-Pro/WLite)",
-        "DTU WiFi officiel Hoymiles : protocole TCP propriétaire " +
-            "différent d'OpenDTU, connecteur à venir.",
+        "Hoymiles WiFi officiel — HMS-W / DTU-WLite (local)",
+        "Micro-onduleur Hoymiles à WiFi intégré (HMS-W) ou " +
+            "DTU-WLite officiel relié en radio à vos " +
+            "micro-onduleurs, lu directement sur votre réseau " +
+            "local (port 10081), sans login ni cloud, en " +
+            "lecture seule. Relecture toutes les ~60 s : le " +
+            "DTU impose au moins 32 s entre lectures. " +
+            "Attention : ce protocole local est sans " +
+            "authentification sur votre réseau domestique, " +
+            "écriture comprise côté appareil ; cette " +
+            "application ne fait que lire. OpenDTU reste un " +
+            "autre matériel, inchangé.",
     ),
 }
 
@@ -207,6 +216,12 @@ data class MicroInverterDetail(
     val limitRelativePercent: Double? = null,
     /** Somme des Wp panneaux déclarés par entrée DC, si connue. */
     val declaredPanelsWp: Double? = null,
+    /** Tension réseau AC lue (V), si l'appareil la remonte. */
+    val gridVoltageV: Double? = null,
+    /** Courant réseau AC lu (A), si l'appareil le remonte. */
+    val gridCurrentA: Double? = null,
+    /** Fréquence réseau lue (Hz), si l'appareil la remonte. */
+    val gridFrequencyHz: Double? = null,
 )
 
 /**

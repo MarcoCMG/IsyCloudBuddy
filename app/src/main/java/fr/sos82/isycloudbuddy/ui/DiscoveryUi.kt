@@ -286,6 +286,8 @@ private fun detectedIcon(kind: DetectedKind): Pair<ImageVector, Color> =
             Icons.Filled.Wifi to IsyColors.Solar
         DetectedKind.F1ATB ->
             Icons.Filled.WaterDrop to IsyColors.Solar
+        DetectedKind.HOYMILES_WIFI ->
+            Icons.Filled.Wifi to IsyColors.AccentGreen
     }
 
 /** Adresses locales déjà configurées (toutes sources), pour griser

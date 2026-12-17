@@ -503,7 +503,7 @@ data class Station(
     val energies: Map<String, PeriodEnergy> = emptyMap(),
     val rates: Map<String, PeriodRates> = emptyMap(),
     val devices: List<Device> = emptyList(),
-    /** Priorité borne au niveau centrale (`ev/priority/V2/{stationId}` → `value`). */
+    /** Priorité de charge (Borne/Titan) au niveau centrale (`ev/priority/V2/{stationId}` → `value`). */
     val evsePriority: Boolean? = null,
     val upgradeAvailable: Boolean? = null,
 ) {

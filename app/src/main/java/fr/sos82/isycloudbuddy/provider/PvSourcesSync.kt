@@ -7,6 +7,7 @@ import fr.sos82.isycloudbuddy.domain.PvSourceKind
 import fr.sos82.isycloudbuddy.domain.PvTransportMode
 import fr.sos82.isycloudbuddy.domain.meterDayDelta
 import fr.sos82.isycloudbuddy.provider.enphase.EnphaseProvider
+import fr.sos82.isycloudbuddy.provider.hoymileswifi.HoymilesWifiProvider
 import fr.sos82.isycloudbuddy.provider.opendtu.OpenDtuProvider
 import fr.sos82.isycloudbuddy.provider.solarman.SolarmanProvider
 import fr.sos82.isycloudbuddy.provider.solarmanlocal.SolarmanLocalProtocol
@@ -24,7 +25,7 @@ object PvSourcesSync {
     fun providerFor(
         config: PvSourceConfig,
         secrets: Map<String, String>,
-    ): EnergyProvider? = when (config.kind) {
+    ): Any? = when (config.kind) {
         PvSourceKind.SOLARMAN_LOCAL -> SolarmanLocalProvider(
             sourceId = config.sourceId,
             label = config.label,
@@ -60,7 +61,12 @@ object PvSourcesSync {
             password = secrets["password"],
             storedToken = secrets["token"],
         )
-        PvSourceKind.HOYMILES_WIFI -> null // Connecteur à venir, voir UI.
+        PvSourceKind.HOYMILES_WIFI -> HoymilesWifiProvider(
+            sourceId = config.sourceId,
+            label = config.label,
+            host = config.host.orEmpty(),
+            port = config.port,
+        )
     }
 
     /** Lit une voie précise (locale ou cloud) pour une source Deye. */
@@ -193,6 +199,8 @@ object PvSourcesSync {
             when (val provider = providerFor(config, secrets)) {
                 is OpenDtuProvider -> provider.fetchPvData()
                     .copy(transportUsed = "Local")
+                is HoymilesWifiProvider -> provider.fetchPvData()
+                    .copy(transportUsed = "Local")
                 is EnphaseProvider -> {
                     // Jeton renouvelé par login Enlighten : persisté
                     // chiffré avec les autres secrets de la source.
@@ -219,7 +227,7 @@ object PvSourcesSync {
                     kind = config.kind,
                     label = config.label,
                     fetchedAtMs = System.currentTimeMillis(),
-                    error = "Connecteur à venir pour ce matériel.",
+                    error = "Connecteur indisponible pour ce matériel.",
                 )
             }
         }

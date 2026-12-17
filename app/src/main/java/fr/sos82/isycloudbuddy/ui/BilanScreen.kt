@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -184,12 +185,15 @@ fun BilanScreen(
     }
 
     val barInsets = LocalBarInsets.current
+    // Style verre fourni à la racine (v0.3.75-dev) : fond
+    // dégradé et cartes verre comme tous les écrans.
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(
-                start = 16.dp, end = 16.dp,
+                start = PAGE_SIDE_MARGIN_DP, end = PAGE_SIDE_MARGIN_DP,
                 top = 12.dp + barInsets.top,
                 bottom = 12.dp + barInsets.bottom,
             ),
@@ -284,6 +288,15 @@ fun BilanScreen(
         if (isPastPeriod && hasCloud) {
             val key = cloudKey(station.stationId, period, anchor)
             CloudPeriodBilanCard(
+                previousEnergy = fr.sos82.isycloudbuddy.domain
+                    .previousPeriodAnchor(period, anchor)
+                    ?.let { previous ->
+                        pastCloudPeriods[
+                            cloudKey(
+                                station.stationId, period, previous,
+                            )
+                        ]?.report?.energy
+                    },
                 station = station,
                 period = period,
                 anchor = anchor,
@@ -892,6 +905,7 @@ fun BilanScreen(
 
         Spacer(Modifier.height(8.dp))
     }
+    }
 }
 
 /** kWh à 2 décimales : les répartitions cloud se recoupent au centième. */
@@ -1047,6 +1061,10 @@ private fun CloudPeriodBilanCard(
     shellyLoading: Boolean,
     curveEntry: PastCloudCurve? = null,
     onRetry: () -> Unit = {},
+    /** Période précédente complète déjà lue (style verre :
+     *  pastilles de variation, null = aucune pastille). */
+    previousEnergy: fr.sos82.isycloudbuddy.domain
+        .PeriodEnergy? = null,
 ) {
     val zone = ZoneId.systemDefault()
     val label = if (period == Period.DAY) {
@@ -1128,7 +1146,14 @@ private fun CloudPeriodBilanCard(
             color = IsyColors.TextSecondary,
         )
         Spacer(Modifier.height(8.dp))
-        SensorRow("Production (lue)", formatKwh2(e.productionKwh))
+        SensorRow(
+            "Production (lue)", formatKwh2(e.productionKwh),
+            variationPercent = fr.sos82.isycloudbuddy.domain
+                .variationPercent(
+                    e.productionKwh,
+                    previousEnergy?.productionKwh,
+                ),
+        )
         if (!report.productionReadFromField) {
             Text(
                 "  Total = somme des répartitions lues " +
@@ -1195,6 +1220,12 @@ private fun CloudPeriodBilanCard(
         SensorRow(
             "Consommation maison (lue)",
             formatKwh2(e.consumptionKwh),
+            variationPercent = fr.sos82.isycloudbuddy.domain
+                .variationPercent(
+                    e.consumptionKwh,
+                    previousEnergy?.consumptionKwh,
+                ),
+            variationGoodWhenDown = true,
         )
         SensorRow(
             "  Depuis la production",
@@ -1229,7 +1260,15 @@ private fun CloudPeriodBilanCard(
             )
         }
         Spacer(Modifier.height(6.dp))
-        SensorRow("Import réseau (lu)", formatKwh2(e.gridImportKwh))
+        SensorRow(
+            "Import réseau (lu)", formatKwh2(e.gridImportKwh),
+            variationPercent = fr.sos82.isycloudbuddy.domain
+                .variationPercent(
+                    e.gridImportKwh,
+                    previousEnergy?.gridImportKwh,
+                ),
+            variationGoodWhenDown = true,
+        )
         SensorRow("Export réseau (lu)", formatKwh2(e.gridExportKwh))
         if (presence.hasBattery) {
             SensorRow("Charge batterie (lue)", formatKwh2(e.batteryChargeKwh))

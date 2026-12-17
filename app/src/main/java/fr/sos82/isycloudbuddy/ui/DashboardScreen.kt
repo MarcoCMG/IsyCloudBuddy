@@ -115,7 +115,7 @@ fun DashboardScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(
-                start = 16.dp, end = 16.dp,
+                start = PAGE_SIDE_MARGIN_DP, end = PAGE_SIDE_MARGIN_DP,
                 top = 12.dp + barInsets.top,
                 bottom = 12.dp + barInsets.bottom,
             ),
@@ -195,16 +195,16 @@ fun DashboardScreen(
             )
         }
 
-        // Image légèrement réduite (86 %) + ligne prévision de
-        // 32 dp : hauteur totale inchangée, Live et tarif restent
-        // visibles sans défilement supplémentaire (v0.3.51-dev).
+        // Image maison aussi large que les modules du bas
+        // (v0.3.80-dev) : même marge de page 12 dp, pastilles
+        // et flux en coordonnées relatives recalés d'eux-mêmes.
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment =
                 androidx.compose.ui.Alignment.CenterHorizontally,
         ) {
-            Box(modifier = Modifier.fillMaxWidth(0.86f)) {
+            Box(modifier = Modifier.fillMaxWidth()) {
                 HeroScene(
                     station,
                     modifier = Modifier.fillMaxWidth(),
@@ -594,9 +594,9 @@ fun DashboardScreen(
                 )
                 SensorRow("Mode de contrôle", evseModeLabel(evse.evseCmd?.controlMode))
                 SensorRow("Énergie du jour", formatEnergyKwh(day.evKwh))
-                SensorRow("Priorité borne", when (station.evsePriority) {
-                    true -> "Oui"
-                    false -> "Non"
+                SensorRow("Priorité de charge", when (station.evsePriority) {
+                    true -> "Borne"
+                    false -> "Titan"
                     null -> "—"
                 })
             }

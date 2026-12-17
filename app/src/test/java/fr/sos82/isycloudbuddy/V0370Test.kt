@@ -41,8 +41,12 @@ class V0370Test {
 
     @Test
     fun rechercheMotsCles() {
+        // Tempo : tarifs + alerte jour rouge (Notifications).
         assertEquals(
-            listOf(SettingsSection.TARIFF),
+            listOf(
+                SettingsSection.TARIFF,
+                SettingsSection.NOTIFICATIONS,
+            ),
             searchSettingsSections("tempo"),
         )
         assertEquals(

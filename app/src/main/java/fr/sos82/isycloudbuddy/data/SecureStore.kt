@@ -67,6 +67,12 @@ class SecureStore(private val context: Context) {
     private val expertModeKey = booleanPreferencesKey("display_expert_mode")
     private val translucentBarsKey =
         booleanPreferencesKey("display_translucent_bars")
+    private val glassBilanKey =
+        booleanPreferencesKey("display_glass_bilan")
+    private val glassStyleKey =
+        booleanPreferencesKey("display_glass_style")
+    private val floatingBarKey =
+        booleanPreferencesKey("display_floating_bar")
     private val statsSelectionKey = stringPreferencesKey("stats_selection")
     private val dayCurveSourceKey = stringPreferencesKey("day_curve_source")
     private val socHighKey = intPreferencesKey("alert_soc_high_percent")
@@ -390,6 +396,13 @@ class SecureStore(private val context: Context) {
         /** Bandeaux haut/bas translucides (v0.3.72) : option,
          *  éteinte par défaut, rien n'est imposé. */
         val translucentBars: Boolean = false,
+        /** Style verre partout (v0.3.75-dev, ex-essai Bilan
+         *  v0.3.73-dev migré) : option éteinte par défaut,
+         *  rendu actuel strictement inchangé éteinte. */
+        val glassStyle: Boolean = false,
+        /** Barre du bas flottante verre (v0.3.75-dev) :
+         *  option séparée, éteinte par défaut. */
+        val floatingBar: Boolean = false,
         /** Boutons stats par appareil/compteur (v0.3.12) ;
          *  null = jamais réglé, défauts du domaine. */
         val statsSelection: Set<String>? = null,
@@ -408,6 +421,11 @@ class SecureStore(private val context: Context) {
             socHighPercent = prefs[socHighKey] ?: 95,
             expertMode = prefs[expertModeKey] ?: false,
             translucentBars = prefs[translucentBarsKey] ?: false,
+            glassStyle = fr.sos82.isycloudbuddy.domain
+                .resolveGlassStyle(
+                    prefs[glassStyleKey], prefs[glassBilanKey],
+                ),
+            floatingBar = prefs[floatingBarKey] ?: false,
             statsSelection = fr.sos82.isycloudbuddy.domain
                 .decodeStatsSelection(prefs[statsSelectionKey]),
             dayCurveSource = fr.sos82.isycloudbuddy.domain
@@ -431,6 +449,11 @@ class SecureStore(private val context: Context) {
             prefs[socHighKey] = settings.socHighPercent
             prefs[expertModeKey] = settings.expertMode
             prefs[translucentBarsKey] = settings.translucentBars
+            prefs[glassStyleKey] = settings.glassStyle
+            // Ancienne clé essai Bilan tenue à jour : un retour
+            // à une version antérieure garde le choix.
+            prefs[glassBilanKey] = settings.glassStyle
+            prefs[floatingBarKey] = settings.floatingBar
             if (settings.statsSelection != null) {
                 prefs[statsSelectionKey] = fr.sos82.isycloudbuddy
                     .domain.encodeStatsSelection(

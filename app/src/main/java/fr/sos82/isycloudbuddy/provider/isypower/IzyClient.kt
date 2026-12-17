@@ -414,11 +414,31 @@ class IzyClient(
 
     // ---------- contrôles batterie ----------
 
-    suspend fun setBatteryLed(serial: String, value: Int) {
-        request(
+    /**
+     * Commande LED cloud, même endpoint/corps que la référence
+     * Stefan : POST yz/battery/led/{sn} {"value":0|1}.
+     * Retourne un résumé assaini de la réponse (code métier et
+     * message, numéro de série retiré) pour le diagnostic
+     * Expert : un HTTP 200/code 200 prouve l'acceptation par
+     * le cloud, pas la propagation jusqu'à la Titan.
+     */
+    suspend fun setBatteryLed(serial: String, value: Int): String {
+        val data = request(
             "/api/v2/device/yz/battery/led/${enc(serial)}", "POST",
             buildJsonObject { put("value", value) },
         )
+        val obj = data as? JsonObject
+            ?: return "réponse vide acceptée"
+        val code = obj["code"]
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+        val msg = obj["msg"]
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+            ?.replace(serial, "…")
+            ?.take(120)
+        return listOfNotNull(
+            code?.let { "code $it" },
+            msg?.takeIf { it.isNotBlank() },
+        ).joinToString(", ").ifEmpty { "réponse sans code" }
     }
 
     suspend fun setBatteryMinSoc(serial: String, value: Int) {
@@ -633,6 +653,132 @@ class IzyClient(
             .CloudProgramApi.GET_TEMPLATE,
     )
 
+    /** Résultat calendrier borne, sans identifiant. */
+    data class EvCalendarResult(
+        val httpCode: Int?,
+        val apiCode: Int?,
+        val message: String?,
+        val calendar:
+            fr.sos82.isycloudbuddy.domain.EvCalendarData? = null,
+    ) {
+        val accepted: Boolean
+            get() = httpCode != null &&
+                httpCode in 200..299 &&
+                (apiCode == null || apiCode == 0 ||
+                    apiCode in 200..299)
+    }
+
+    private suspend fun evCalendarCall(
+        serial: String,
+        method: String,
+        template: String,
+        body: JsonObject? = null,
+    ): EvCalendarResult {
+        fun result(
+            http: Int?,
+            api: Int?,
+            msg: String?,
+            calendar:
+                fr.sos82.isycloudbuddy.domain
+                    .EvCalendarData? = null,
+        ) = EvCalendarResult(
+            http, api,
+            msg?.replace(serial, "…")?.take(300),
+            calendar,
+        )
+        return try {
+            checkCooldown()
+            if (!tokenValid()) login()
+            val path = template.replace(
+                "{sn}", enc(serial),
+            )
+            val builder = Request.Builder()
+                .url(BASE_URL + path)
+                .header(TOKEN_HEADER, token ?: "")
+                .header("Accept-Language", "fr")
+                .header("app-platform", "izy")
+            when (method) {
+                "POST" -> builder.post(
+                    (body?.toString() ?: "{}")
+                        .toRequestBody(JSON_MEDIA),
+                )
+                "PUT" -> builder.put(
+                    (body?.toString() ?: "{}")
+                        .toRequestBody(JSON_MEDIA),
+                )
+                else -> builder.get()
+            }
+            val (code, text, _) = execute(builder.build())
+            val data = parseJson(text)
+            val obj = data as? JsonObject
+            val apiCode = obj?.get("code")
+                ?.let {
+                    (it as? JsonPrimitive)?.contentOrNull
+                        ?.toIntOrNull()
+                }
+            val msg = obj?.get("msg")
+                ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                ?: obj?.get("message")?.let {
+                    (it as? JsonPrimitive)?.contentOrNull
+                }
+            if (code == 401) clearToken()
+            result(
+                code, apiCode, msg,
+                calendar = fr.sos82.isycloudbuddy.domain
+                    .EvCalendar.parse(data),
+            )
+        } catch (e: IOException) {
+            result(
+                null, null,
+                "Réseau injoignable : " +
+                    (e.message ?: "erreur d'E/S"),
+            )
+        } catch (e: IzyException) {
+            result(e.httpCode, e.apiCode, e.message)
+        }
+    }
+
+    /** Lecture prouvée getEvCalendarV2/{série}. */
+    suspend fun fetchEvCalendar(
+        serial: String,
+    ): EvCalendarResult = evCalendarCall(
+        serial, "GET",
+        fr.sos82.isycloudbuddy.domain
+            .EvCalendar.GET_TEMPLATE,
+    )
+
+    /**
+     * Test Expert saveEvCalendar à l'identique : un
+     * seul envoi de la forme choisie, aucun réessai.
+     */
+    suspend fun saveEvCalendarIdentical(
+        serial: String,
+        candidate:
+            fr.sos82.isycloudbuddy.domain
+                .EvCalendarWriteCandidate,
+        calendar:
+            fr.sos82.isycloudbuddy.domain.EvCalendarData,
+    ): EvCalendarResult = evCalendarCall(
+        serial, candidate.method, candidate.template,
+        body = candidate.body(calendar),
+    )
+
+    /**
+     * Gestion du planificateur borne (v0.3.85-dev) :
+     * POST saveEvCalendar/{série}, corps data complet,
+     * forme prouvée en réel le 2026-12-17. Un seul
+     * envoi, aucun réessai.
+     */
+    suspend fun saveEvCalendar(
+        serial: String,
+        body: JsonObject,
+    ): EvCalendarResult = evCalendarCall(
+        serial, "POST",
+        fr.sos82.isycloudbuddy.domain
+            .EvCalendar.SAVE_TEMPLATE,
+        body = body,
+    )
+
     suspend fun addCloudProgram(
         serial: String,
         program: fr.sos82.isycloudbuddy.domain
@@ -709,7 +855,9 @@ class IzyClient(
 
     /**
      * Sonde GET lecture seule d'un candidat endpoint
-     * programmes (v0.3.35, Expert) : UN seul GET, aucun
+     * programmes batteries (v0.3.35) ou calendrier borne
+     * getEvCalendarV2 (v0.3.79-dev), Expert : UN seul
+     * GET, aucun
      * réessai, même authentification et mêmes en-têtes
      * que les lectures existantes. Le résultat brut
      * (HTTP, code métier, message assaini sans numéro de
@@ -720,6 +868,7 @@ class IzyClient(
     suspend fun probeScheduleEndpoint(
         serial: String,
         template: String,
+        stationId: Long? = null,
     ): fr.sos82.isycloudbuddy.domain.ScheduleProbeAttempt {
         fun attempt(
             http: Int?,
@@ -733,6 +882,15 @@ class IzyClient(
                 apiCode = api,
                 message = msg
                     ?.replace(serial, "…")
+                    ?.let {
+                        if (stationId != null) {
+                            it.replace(
+                                stationId.toString(), "…",
+                            )
+                        } else {
+                            it
+                        }
+                    }
                     ?.take(300),
                 shape = shape,
             )
@@ -741,10 +899,12 @@ class IzyClient(
             if (!tokenValid()) login()
             val request = Request.Builder()
                 .url(
-                    BASE_URL + template.replace(
-                        "{sn}",
-                        enc(serial),
-                    ),
+                    BASE_URL + template
+                        .replace("{sn}", enc(serial))
+                        .replace(
+                            "{stationId}",
+                            (stationId ?: 0L).toString(),
+                        ),
                 )
                 .header(TOKEN_HEADER, token ?: "")
                 .header("Accept-Language", "fr")

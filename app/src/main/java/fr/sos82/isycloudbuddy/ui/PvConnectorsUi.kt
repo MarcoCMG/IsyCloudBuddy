@@ -1,6 +1,16 @@
 package fr.sos82.isycloudbuddy.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import fr.sos82.isycloudbuddy.domain.MicroInverterDetail
+import fr.sos82.isycloudbuddy.domain.PvPanelDetail
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -115,38 +125,119 @@ fun PvConnectorsCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = IsyColors.TextSecondary,
                     )
-                    Text(
-                        "Jour ${formatEnergyKwh(inverter.yieldDayKwh)}" +
-                            if (expert) {
-                                " · total ${formatEnergyKwh(inverter.yieldTotalKwh)}"
-                            } else {
-                                ""
-                            },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IsyColors.TextSecondary,
-                    )
-                    if (expert) inverter.panels.forEach { panel ->
-                        SensorRow(
-                            "  ${panel.name}",
-                            formatPowerAbsW(panel.powerW),
-                        )
+                    if (expert) {
+                        // Expert : tout ce qui est lu, rien d'autre.
+                        // Une valeur absente n'a aucune mention.
+                        inverter.yieldDayKwh?.let {
+                            SensorRow("Énergie du jour", formatEnergyKwh(it))
+                        }
+                        inverter.yieldTotalKwh?.let {
+                            SensorRow("Énergie totale", formatEnergyKwh(it))
+                        }
+                        ExpertInverterRows(inverter)
+                    } else {
                         Text(
-                            "  Jour ${formatEnergyKwh(panel.yieldDayKwh)}" +
-                                " · total ${formatEnergyKwh(panel.yieldTotalKwh)}" +
-                                listOfNotNull(
-                                    panel.voltageV?.let {
-                                        " · ${formatDecimalFr(it, 1)} V"
-                                    },
-                                    panel.currentA?.let {
-                                        " · ${formatDecimalFr(it, 2)} A"
-                                    },
-                                ).joinToString(""),
+                            "Jour ${formatEnergyKwh(inverter.yieldDayKwh)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = IsyColors.TextSecondary,
                         )
                     }
+                    if (expert) inverter.panels.forEach { panel ->
+                        Spacer(Modifier.height(6.dp))
+                        ExpertPanelCard(panel)
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Lignes Expert d'un micro-onduleur : nominale, limiteur lu
+ * (même à 100 %), panneaux déclarés, réseau AC lu. Chaque ligne
+ * n'existe que si la valeur est réellement remontée.
+ */
+@Composable
+fun ExpertInverterRows(inverter: MicroInverterDetail) {
+    inverter.nominalPowerW?.let {
+        SensorRow("Puissance nominale", formatPowerAbsW(it))
+    }
+    if (inverter.limitRelativePercent != null ||
+        inverter.limitAbsoluteW != null
+    ) {
+        SensorRow(
+            "Limiteur de puissance",
+            listOfNotNull(
+                inverter.limitAbsoluteW?.let { formatPowerAbsW(it) },
+                inverter.limitRelativePercent?.let {
+                    "${formatDecimalFr(it, 0)} %"
+                },
+            ).joinToString(" · "),
+        )
+    }
+    inverter.declaredPanelsWp?.let {
+        SensorRow("Panneaux déclarés", "${formatDecimalFr(it, 0)} Wp")
+    }
+    inverter.gridVoltageV?.let {
+        SensorRow("Tension réseau", "${formatDecimalFr(it, 1)} V")
+    }
+    inverter.gridCurrentA?.let {
+        SensorRow("Courant réseau", "${formatDecimalFr(it, 2)} A")
+    }
+    inverter.gridFrequencyHz?.let {
+        SensorRow("Fréquence réseau", "${formatDecimalFr(it, 2)} Hz")
+    }
+}
+
+/**
+ * Panneau/chaîne distinct en Expert : puissance, tension,
+ * courant, énergies et température uniquement si lus.
+ */
+@Composable
+fun ExpertPanelCard(panel: PvPanelDetail) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(IsyColors.SurfaceElevated)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Panneau ${panel.name}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = IsyColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            panel.powerW?.let {
+                Text(
+                    formatPowerAbsW(it),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = IsyColors.Solar,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
+        panel.voltageV?.let {
+            SensorRow("Tension", "${formatDecimalFr(it, 1)} V")
+        }
+        panel.currentA?.let {
+            SensorRow("Courant", "${formatDecimalFr(it, 2)} A")
+        }
+        panel.yieldDayKwh?.let {
+            SensorRow("Énergie du jour", formatEnergyKwh(it))
+        }
+        panel.yieldTotalKwh?.let {
+            SensorRow("Énergie totale", formatEnergyKwh(it))
+        }
+        panel.temperatureC?.let {
+            SensorRow("Température", formatTempC(it))
         }
     }
 }

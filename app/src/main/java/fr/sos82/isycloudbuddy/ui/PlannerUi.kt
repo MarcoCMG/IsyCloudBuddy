@@ -274,6 +274,7 @@ fun BatteriesPlanification(
             Switch(
                 checked = planner.tabletMode,
                 onCheckedChange = { vm.setPlannerTabletMode(it) },
+                colors = sosSwitchColors(),
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -382,6 +383,7 @@ fun BatteriesPlanification(
                     onCheckedChange = { enabled ->
                         vm.savePlannerRule(rule.copy(enabled = enabled))
                     },
+                    colors = sosSwitchColors(),
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -1291,6 +1293,7 @@ private fun RuleEditorDialog(
                                     returnToIntelligent = it,
                                 )
                             },
+                            colors = sosSwitchColors(),
                         )
                     }
                     Row(
@@ -1306,6 +1309,7 @@ private fun RuleEditorDialog(
                             onCheckedChange = {
                                 draft = draft.copy(enabled = it)
                             },
+                            colors = sosSwitchColors(),
                         )
                     }
                     if (expert) {

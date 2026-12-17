@@ -49,24 +49,34 @@ object PvCadence {
      *  (Home Assistant relit toutes les 60 s). */
     const val ENPHASE_LOCAL_MS = 30_000L
 
+    /**
+     * Hoymiles WiFi officiel local (v0.3.80-dev) : le DTU impose
+     * au moins ~32 s entre lectures, davantage sur certains
+     * firmwares, et lire trop souvent peut couper son envoi vers
+     * le cloud Hoymiles. 60 s, nommé à l'écran.
+     */
+    const val HOYMILES_WIFI_MS = 60_000L
+
     /** Intervalle de relecture au premier plan, null si non relue en boucle. */
     fun intervalMs(kind: PvSourceKind): Long? = when (kind) {
         PvSourceKind.OPENDTU -> OPENDTU_MS
         PvSourceKind.SOLARMAN_LOCAL -> SOLARMAN_LOCAL_MS
         PvSourceKind.DEYE_SOLARMAN -> SOLARMAN_CLOUD_MS
         PvSourceKind.ENPHASE_LOCAL -> ENPHASE_LOCAL_MS
-        PvSourceKind.HOYMILES_WIFI -> null
+        PvSourceKind.HOYMILES_WIFI -> HOYMILES_WIFI_MS
     }
 
     fun isLocal(kind: PvSourceKind): Boolean =
         kind == PvSourceKind.OPENDTU || kind == PvSourceKind.SOLARMAN_LOCAL ||
-            kind == PvSourceKind.ENPHASE_LOCAL
+            kind == PvSourceKind.ENPHASE_LOCAL ||
+            kind == PvSourceKind.HOYMILES_WIFI
 
     /** Deye en Automatique/Local : boucle locale ~30 s, repli cloud
      *  dans la même lecture si le local est injoignable (v0.3.5). */
     fun isLocal(config: PvSourceConfig): Boolean =
         config.kind == PvSourceKind.OPENDTU ||
             config.kind == PvSourceKind.ENPHASE_LOCAL ||
+            config.kind == PvSourceKind.HOYMILES_WIFI ||
             (config.isDeye &&
                 config.effectiveTransport != PvTransportMode.CLOUD)
 
@@ -119,7 +129,9 @@ object PvCadence {
         PvSourceKind.DEYE_SOLARMAN -> "relecture cloud toutes les ~5 min"
         PvSourceKind.ENPHASE_LOCAL ->
             "relecture locale toutes les ~30 s (passerelle Envoy)"
-        PvSourceKind.HOYMILES_WIFI -> "connecteur à venir"
+        PvSourceKind.HOYMILES_WIFI ->
+            "relecture locale toutes les ~60 s " +
+                "(le DTU Hoymiles impose au moins 32 s entre lectures)"
     }
 
     /**

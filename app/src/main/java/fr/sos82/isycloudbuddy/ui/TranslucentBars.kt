@@ -5,8 +5,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.sos82.isycloudbuddy.domain.BOTTOM_BAR_ALPHA
+import fr.sos82.isycloudbuddy.domain.GLASS_FLOATING_BAR_RGB
 import fr.sos82.isycloudbuddy.domain.TOP_BAR_ALPHA
 import fr.sos82.isycloudbuddy.domain.barAlpha
+import fr.sos82.isycloudbuddy.domain.floatingBarAlpha
 import fr.sos82.isycloudbuddy.ui.theme.IsyColors
 
 /**
@@ -37,6 +39,16 @@ fun topBarColor(translucentEnabled: Boolean): Color =
 fun bottomBarColor(translucentEnabled: Boolean): Color =
     IsyColors.Surface.copy(
         alpha = barAlpha(translucentEnabled, BOTTOM_BAR_ALPHA),
+    )
+
+/** Fond de la barre du bas flottante : même option que les
+ *  bandeaux (v0.3.81-dev) — opaque si « Bandeaux
+ *  translucides » est éteint, translucide s'il est allumé.
+ *  La forme flottante et la bordure restent dans les deux
+ *  cas. */
+fun floatingBarColor(translucentEnabled: Boolean): Color =
+    Color(0xFF000000 or GLASS_FLOATING_BAR_RGB.toLong()).copy(
+        alpha = floatingBarAlpha(translucentEnabled),
     )
 
 /** Filet de séparation discret sous le bandeau du haut. */

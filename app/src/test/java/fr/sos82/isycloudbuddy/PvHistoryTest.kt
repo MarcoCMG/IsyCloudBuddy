@@ -32,9 +32,10 @@ class PvHistoryTest {
         assertEquals(8_000L, PvCadence.intervalMs(PvSourceKind.OPENDTU))
         assertEquals(30_000L, PvCadence.intervalMs(PvSourceKind.SOLARMAN_LOCAL))
         assertEquals(300_000L, PvCadence.intervalMs(PvSourceKind.DEYE_SOLARMAN))
-        assertNull(PvCadence.intervalMs(PvSourceKind.HOYMILES_WIFI))
+        assertEquals(60_000L, PvCadence.intervalMs(PvSourceKind.HOYMILES_WIFI))
         assertTrue(PvCadence.isLocal(PvSourceKind.OPENDTU))
         assertTrue(PvCadence.isLocal(PvSourceKind.SOLARMAN_LOCAL))
+        assertTrue(PvCadence.isLocal(PvSourceKind.HOYMILES_WIFI))
         assertFalse(PvCadence.isLocal(PvSourceKind.DEYE_SOLARMAN))
     }
 
