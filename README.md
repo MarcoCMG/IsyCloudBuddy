@@ -1,25 +1,19 @@
 # IsyCloudBuddy
 
-![Android Studio](https://img.shields.io/badge/Android%20Studio-Kotlin%20%2B%20Compose-3DDC84)
-
-Application Android native Kotlin + Jetpack Compose, développée sous Android Studio.
-
-> **Application communautaire non officielle** : ce n'est pas
-> l'application Materfrance, et le projet n'est affilié à aucun des
-> fabricants cités. Les noms de marques appartiennent à leurs
-> propriétaires respectifs ; ils sont cités uniquement pour décrire
-> la compatibilité.
-
 Application Android autonome de suivi et de pilotage d'une installation solaire
 Isypower (Materfrance), sans serveur Home Assistant.
 
-Développée par **SOS82** (Smart Energy & Automation) — code sous
-licence MIT, visuels réservés (voir [LICENSE](LICENSE) et
-[NOTICE.md](NOTICE.md)).
+Développée par **SOS82** (Smart Energy & Automation) — licence MIT.
 
-L'accès au cloud Isypower utilise l'interface de l'application
-officielle, avec votre propre compte : cette interface n'est pas
-documentée publiquement, elle peut donc évoluer ou être restreinte
+## Installation
+
+### Recommandé : Google Play
+
+Installez IsyCloudBuddy depuis le [Google Play Store](https://play.google.com/store/apps/details?id=fr.sos82.isycloudbuddy) : installation simple, mises à jour automatiques par Google Play, aucune autorisation d'installation à accorder.
+
+### Versions testeurs (GitHub)
+
+Les versions de test, en avance sur la version Play Store, restent disponibles dans le dossier [`download/`](download/) de ce dépôt, sous la forme `IsyCloudBuddy-X.Y.Z-debug.apk`. Elles s'adressent aux testeurs qui veulent essayer les nouveautés avant leur publication : téléchargez le fichier `.apk` le plus récent, ouvrez-le sur votre téléphone et autorisez l'installation depuis cette source si Android vous le demande. Android peut afficher un avertissement Play Protect sur ces versions de test : choisissez « Plus de détails », puis « Installer quand même », uniquement si le fichier vient bien de ce dépôt ou de la mise à jour intégrée à l'application. Les mises à jour testeurs s'installent par-dessus la version testeurs précédente, sans perte de vos réglages. La version Play Store et la version testeurs ne s'installent pas l'une par-dessus l'autre : en cas de changement de canal, désinstallez d'abord l'ancienne version, vos réglages locaux seront à ressaisir.
 
 ## Nouveautés 0.3.85
 
@@ -234,7 +228,7 @@ Depuis la 0.3.72, plusieurs versions de développement regroupées :
 - **Routeur solaire F1ATB** en local, sans broker : lecture et pilotage
   directs sur votre réseau domestique.
 
-## Téléchargement et installation (version testeurs)
+## Versions testeurs : détails
 
 Les versions de test se trouvent dans le dossier
 [`download/`](download/) de ce dépôt, sous la forme
